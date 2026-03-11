@@ -73,4 +73,5 @@ docs/_build/
 
 # Pyenv
 .python-version
+python/gbff_toolbox/libgbff_toolbox.dylib.dSYM/
 
