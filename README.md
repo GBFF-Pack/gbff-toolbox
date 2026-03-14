@@ -19,5 +19,3 @@ The GenBank Flat File (GBFF) parser is a Python-Rust hybrid tool designed for ef
 - [ ] **Feature parser** - library reads and parses the information contained in the FEATURES section of the GBFF file and stores the biological annotations in a structured, tabular format.
 - [ ] **To be continued...**
 
-## Installation
-
