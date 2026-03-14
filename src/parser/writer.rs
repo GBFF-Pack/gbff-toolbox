@@ -1,0 +1,36 @@
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use crate::models::Header;
+
+pub fn save_header_json(header: &Header, path: &str) -> Result<(), String> {
+    let file =  File::create(path).map_err(|e| e.to_string())?;
+    let mut writer = BufWriter::new(file);
+    serde_json::to_writer_pretty(&mut writer, &header).map_err(|e| e.to_string())
+}
+
+pub fn save_header_tsv(header: &Header, path: &str) -> Result<(), String> {
+    let file =  File::create(path).map_err(|e| e.to_string())?;
+    let mut writer = BufWriter::new(file);
+    
+    writeln!(writer, "field\tvalue").map_err(|e| e.to_string())?;
+    writeln!(writer, "locus_name\t{}", header.locus.name).map_err(|e| e.to_string())?;
+    writeln!(writer, "locus_length\t{}", header.locus.length).map_err(|e| e.to_string())?;
+    writeln!(writer, "locus_unit\t{}", header.locus.unit).map_err(|e| e.to_string())?;
+    writeln!(writer, "molecule_type\t{}", header.locus.molecule_type).map_err(|e| e.to_string())?;
+    writeln!(writer, "topology\t{}", header.locus.topology).map_err(|e| e.to_string())?;
+    writeln!(writer, "division\t{}", header.locus.division).map_err(|e| e.to_string())?;
+    writeln!(writer, "date\t{}", header.locus.date).map_err(|e| e.to_string())?;
+    writeln!(writer, "description\t{}", header.description).map_err(|e| e.to_string())?;
+    writeln!(writer, "accession\t{}", header.accession.join("; ")).map_err(|e| e.to_string())?;
+    writeln!(writer, "version\t{}", header.version).map_err(|e| e.to_string())?;
+    writeln!(writer, "datasource\t{}", header.datasource.as_deref().unwrap_or("")).map_err(|e| e.to_string())?;
+    writeln!(writer, "keywords\t{}", header.keywords.join("; ")).map_err(|e| e.to_string())?;
+    writeln!(writer, "source_name\t{}", header.source.name).map_err(|e| e.to_string())?;
+    writeln!(writer, "organism\t{}", header.source.organism).map_err(|e| e.to_string())?;
+    writeln!(writer, "taxonomy\t{}", header.source.organism_taxonomy.join("; ")).map_err(|e| e.to_string())?;
+    writeln!(writer, "comment\t{}", header.comment.as_deref().unwrap_or("")).map_err(|e| e.to_string())?;
+    writeln!(writer, "reference_count\t{}", header.references.len()).map_err(|e| e.to_string())?;
+
+    Ok(())
+    
+}

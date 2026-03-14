@@ -1,8 +1,14 @@
+//! **gbff-toolbox** is a crate for Genbank Fast File parsing
+//!
+//! ## Definition
+//! The
+
+
 use pyo3::prelude::*;
 use pyo3::exceptions::PyValueError;
 
-mod models;
-mod parser;
+pub mod models;
+pub mod parser;
 
 #[pyfunction]
 fn parse_raw(content: String) -> PyResult<models::Header> {
@@ -12,10 +18,21 @@ fn parse_raw(content: String) -> PyResult<models::Header> {
     }
 }
 
+#[pyfunction]
+fn save_header(header: models::Header, path: String, format: String) -> PyResult<()> {
+    let result = match format.to_lowercase().as_str() { 
+        "json" => parser::writer::save_header_json(&header, &path),
+        "tsv" => parser::writer::save_header_tsv(&header, &path),
+        other => Err(format!("Unsupported format: {}. Supported formats are 'json' and 'tsv'.", other)),
+    };
+    result.map_err(|e| PyValueError::new_err(e))
+}
+
 #[pymodule]
 #[pyo3(name = "_internal")]
 fn gbff_toolbox(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(parse_raw, m)?)?;
+    m.add_function(wrap_pyfunction!(save_header, m)?)?;
     m.add_class::<models::Locus>()?;
     m.add_class::<models::Source>()?;
     m.add_class::<models::Reference>()?;

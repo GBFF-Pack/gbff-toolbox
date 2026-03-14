@@ -25,3 +25,11 @@ class GBFFParser:
             return _internal.parse_raw(content)
         except ValueError as e:
             raise GBFFParseError(f"Rust engine failed: {e}")
+
+    @staticmethod
+    def save_header(header: _internal.Header, output_path: Union[str, Path], format: str = "json") -> None:
+        """Save a parsed Header to a file using the Rust engine. Formats: json, tsv."""
+        try:
+            _internal.save_header(header, str(output_path), format)
+        except ValueError as e:
+            raise GBFFParseError(f"Rust engine failed to save: {e}")

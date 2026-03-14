@@ -17,7 +17,7 @@ class Source:
 class Reference:
     number: int
     range: str
-    authors: List[str]
+    authors: str
     title: str
     journal: str
     pubmed: Optional[str]
@@ -29,7 +29,10 @@ class Header:
     version: str
     datasource: Optional[str]
     keywords: List[str]
+    source: Source
     references: List[Reference]
     comment: Optional[str]
 
 def parse_raw(content: str) -> Header: ...
+
+def save_header(header: Header, path: str, format: str) -> None: ...

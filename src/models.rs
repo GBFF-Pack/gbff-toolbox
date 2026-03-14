@@ -39,7 +39,7 @@ pub struct Reference{
     #[pyo3(get)]
     pub range: String,
     #[pyo3(get)]
-    pub authors: Vec<String>,
+    pub authors: String,
     #[pyo3(get)]
     pub title: String,
     #[pyo3(get)]

@@ -20,7 +20,10 @@ fn parse_till_content<'a>(input: &'a str, input_after: &str) -> IResult<&'a str,
     take_until(input_after)(input)
 }
 
-pub fn parse_locus(input: &str) -> IResult<&str, Locus> {
+fn normalize_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+fn parse_locus(input: &str) -> IResult<&str, Locus> {
     let (input, _) = tag("LOCUS")(input)?;
     let (input, _) = space1(input)?;
 
@@ -60,7 +63,7 @@ pub fn parse_locus(input: &str) -> IResult<&str, Locus> {
     )
 }
 
-pub fn parse_source(input: &str) -> IResult<&str, Source> {
+fn parse_source(input: &str) -> IResult<&str, Source> {
     let (input, _) = tag("SOURCE")(input)?;
     let (input, _) = space1(input)?;
     let (input, source_name) = parse_till_eol(input)?;
@@ -92,7 +95,7 @@ pub fn parse_source(input: &str) -> IResult<&str, Source> {
     ))
 }
 
-pub fn parse_reference(input: &str) -> IResult<&str, Reference> {
+fn parse_reference(input: &str) -> IResult<&str, Reference> {
     let (input, _) = tag("REFERENCE")(input)?;
     let (input, _) = space1(input)?;
     let (input, number_raw) = parse_u64(input)?;
@@ -104,18 +107,11 @@ pub fn parse_reference(input: &str) -> IResult<&str, Reference> {
     let (input, _) = tag("AUTHORS")(input)?;
     let (input, authors_raw) = parse_till_content(input, "TITLE")?;
 
-    let authors = authors_raw
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .collect::<Vec<String>>();
-
     let (input, _) = tag("TITLE")(input)?;
-    let (input, title) = parse_till_content(input, "JOURNAL")?;
+    let (input, title_raw) = parse_till_content(input, "JOURNAL")?;
 
     let (input, _) = tag("JOURNAL")(input)?;
-    let (input, journal) = parse_till_content(input, "PUBMED")
+    let (input, journal_raw) = parse_till_content(input, "PUBMED")
         .or_else(|_| parse_till_content(input, "REFERENCE"))
         .or_else(|_| parse_till_content(input, "COMMENT"))
         .or_else(|_| parse_till_content(input, "FEATURES"))?;
@@ -123,6 +119,9 @@ pub fn parse_reference(input: &str) -> IResult<&str, Reference> {
     let (input, pubmed_raw) =
         opt((tag("PUBMED"), space1, parse_till_eol, opt(multispace1))).parse(input)?;
 
+    let authors = normalize_ws(authors_raw);
+    let title = normalize_ws(title_raw);
+    let journal = normalize_ws(journal_raw);
     let pubmed = pubmed_raw.map(|(_, _, id, _)| id.trim().to_string());
 
     Ok((
@@ -131,8 +130,8 @@ pub fn parse_reference(input: &str) -> IResult<&str, Reference> {
             number,
             range: range.trim().to_string(),
             authors,
-            title: title.trim().replace('\n', " "),
-            journal: journal.trim().replace('\n', " "),
+            title,
+            journal,
             pubmed
         },
     ))
@@ -144,7 +143,7 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
     let (input, _) = tag("DEFINITION")(input)?;
     let (input, _) = space1(input)?;
     let (input, description_raw) = parse_till_content(input, "ACCESSION")?;
-    let description = description_raw.trim().replace('\n', " ");
+    let description = normalize_ws(description_raw);
 
     let (input, _) = tag("ACCESSION")(input)?;
     let (input, _) = space1(input)?;
@@ -165,7 +164,7 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
         space1,
         |i| parse_till_content(i, "KEYWORDS"),
     )).parse(input)?;
-    let datasource = datasource_raw.map(|(_, _, ds)| ds.trim().replace('\n', " "));
+    let datasource = datasource_raw.map(|(_, _, ds)| ds.trim().replace('\n', ""));
 
     let (input, _) = tag("KEYWORDS")(input)?;
     let (input, _) = space1(input)?;
@@ -196,7 +195,7 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
         space1,
         |i| parse_till_content(i, "FEATURES"),
     )).parse(rest)?;
-    let comment = comment_raw.map(|(_, _, id)| id.trim().replace('\n', " "));
+    let comment = comment_raw.map(|(_, _, c)| normalize_ws(c));
 
     Ok((
         rest,

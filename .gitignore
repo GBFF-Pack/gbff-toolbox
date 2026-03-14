@@ -75,3 +75,11 @@ docs/_build/
 .python-version
 python/gbff_toolbox/libgbff_toolbox.dylib.dSYM/
 
+# Input and output files
+*.json
+*.tsv
+*.csv
+*.gbff
+*.fasta
+*.gb
+*.gp
