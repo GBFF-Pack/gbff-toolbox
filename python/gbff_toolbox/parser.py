@@ -5,26 +5,44 @@ from .exceptions import GBFFParseError
 
 class GBFFParser:
     """Parser for GenBank Flat File (GBFF) format."""
+
     @staticmethod
-    def parse_file(file_path: Union[str, Path]) -> _internal.Header:
+    def parse_header_file(file_path: Union[str, Path]) -> _internal.Header:
+        """Parses only the top half (metadata) of the GenBank file."""
         path = Path(file_path)
         if not path.exists():
             raise FileNotFoundError(f"File not found: {path}")
 
         with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
-
-        return GBFFParser.parse_string(content)
+            return GBFFParser.parse_header_string(f.read())
 
     @staticmethod
-    def parse_string(content: str) -> _internal.Header:
+    def parse_header_string(content: str) -> _internal.Header:
         if not content.strip():
             raise ValueError("Cannot parse empty content.")
-
         try:
             return _internal.parse_raw(content)
         except ValueError as e:
-            raise GBFFParseError(f"Rust engine failed: {e}")
+            raise GBFFParseError(f"Rust engine failed to parse header: {e}")
+
+    @staticmethod
+    def parse_record_file(file_path: Union[str, Path], seq_parse: bool = True) -> _internal.GenbankRecord:
+        """Parses the entire GenBank file, including Features and (optionally) the DNA Origin."""
+        path = Path(file_path)
+        if not path.exists():
+            raise FileNotFoundError(f"File not found: {path}")
+
+        with open(path, "r", encoding="utf-8") as f:
+            return GBFFParser.parse_record_string(f.read(), seq_parse)
+
+    @staticmethod
+    def parse_record_string(content: str, seq_parse: bool = True) -> _internal.GenbankRecord:
+        if not content.strip():
+            raise ValueError("Cannot parse empty content.")
+        try:
+            return _internal.parse_record(content, seq_parse)
+        except ValueError as e:
+            raise GBFFParseError(f"Rust engine failed to parse full record: {e}")
 
     @staticmethod
     def save_header(header: _internal.Header, output_path: Union[str, Path], format: str = "json") -> None:

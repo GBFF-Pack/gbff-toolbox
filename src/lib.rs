@@ -9,12 +9,21 @@ use pyo3::exceptions::PyValueError;
 
 pub mod models;
 pub mod parser;
+pub mod strand;
 
 #[pyfunction]
 fn parse_raw(content: String) -> PyResult<models::Header> {
     match parser::header::parse_header(&content) {
         Ok((_remaining, header)) => Ok(header),
         Err(e) => Err(PyValueError::new_err(format!("Failed to parse HEADER: {:?}", e))),
+    }
+}
+
+#[pyfunction]
+fn parse_record(content: String, seq_parse: bool) -> PyResult<models::GenbankRecord> {
+    match parser::parser::parse_genbank_record(&content, seq_parse) {
+        Ok((_remaining, record)) => Ok(record),
+        Err(e) => Err(PyValueError::new_err(format!("Failed to parse RECORD: {:?}", e))),
     }
 }
 
@@ -33,10 +42,17 @@ fn save_header(header: models::Header, path: String, format: String) -> PyResult
 fn gbff_toolbox(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(parse_raw, m)?)?;
     m.add_function(wrap_pyfunction!(save_header, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_record, m)?)?;
     m.add_class::<models::Locus>()?;
     m.add_class::<models::Source>()?;
     m.add_class::<models::Reference>()?;
     m.add_class::<models::Header>()?;
+    m.add_class::<models::Location>()?;
+    m.add_class::<models::GenbankRecord>()?;
+    m.add_class::<models::Feature>()?;
+    m.add_class::<models::Qualifier>()?;
+    m.add_class::<strand::StrandType>()?;
+    m.add_class::<strand::StrandQual>()?;
 
     Ok(())
 }

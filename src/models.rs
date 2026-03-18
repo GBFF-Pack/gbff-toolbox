@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
+use crate::strand;
 
 #[derive(Debug, Serialize, Clone, PartialEq)]
 #[pyclass]
@@ -72,4 +73,48 @@ pub struct Header{
     #[pyo3(get)]
     pub comment: Option<String>,
 
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[pyclass]
+pub struct Qualifier{
+    #[pyo3(get)]
+    pub key: String,
+    #[pyo3(get)]
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[pyclass]
+pub struct Feature{
+    #[pyo3(get)]
+    pub key: String,
+    #[pyo3(get)]
+    pub location: Vec<Location>,
+    #[pyo3(get)]
+    pub qualifiers: Vec<Qualifier>,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[pyclass]
+pub struct Location{
+    #[pyo3(get)]
+    pub start: u64,
+    #[pyo3(get)]
+    pub end: u64,
+    #[pyo3(get)]
+    pub strand_type: strand::StrandType,
+    #[pyo3(get)]
+    pub strand_qual: strand::StrandQual,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[pyclass]
+pub struct GenbankRecord{
+    #[pyo3(get)]
+    pub header: Header,
+    #[pyo3(get)]
+    pub features: Vec<Feature>,
+    #[pyo3(get)]
+    pub origin: Option<String>, // For now
 }
