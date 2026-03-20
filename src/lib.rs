@@ -37,12 +37,22 @@ fn save_header(header: models::Header, path: String, format: String) -> PyResult
     result.map_err(|e| PyValueError::new_err(e))
 }
 
+#[pyfunction]
+fn save_record(record: models::GenbankRecord, path: String, format: String) -> PyResult<()> {
+    let result = match format.to_lowercase().as_str() {
+        "json" => parser::writer::save_genbank_record_json(&record, &path),
+        other => Err(format!("Unsupported format: {}. Supported formats are 'json'.", other)),
+    };
+    result.map_err(|e| PyValueError::new_err(e))
+}
+
 #[pymodule]
 #[pyo3(name = "_internal")]
 fn gbff_toolbox(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(parse_raw, m)?)?;
     m.add_function(wrap_pyfunction!(save_header, m)?)?;
     m.add_function(wrap_pyfunction!(parse_record, m)?)?;
+    m.add_function(wrap_pyfunction!(save_record, m)?)?;
     m.add_class::<models::Locus>()?;
     m.add_class::<models::Source>()?;
     m.add_class::<models::Reference>()?;

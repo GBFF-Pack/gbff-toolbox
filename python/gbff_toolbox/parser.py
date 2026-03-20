@@ -26,14 +26,18 @@ class GBFFParser:
             raise GBFFParseError(f"Rust engine failed to parse header: {e}")
 
     @staticmethod
-    def parse_record_file(file_path: Union[str, Path], seq_parse: bool = True) -> _internal.GenbankRecord:
+    def parse_record_file(file_path: Union[str, Path], seq_parse: bool = False, write: bool = True, save_format: str = "json") -> _internal.GenbankRecord:
         """Parses the entire GenBank file, including Features and (optionally) the DNA Origin."""
         path = Path(file_path)
         if not path.exists():
             raise FileNotFoundError(f"File not found: {path}")
 
         with open(path, "r", encoding="utf-8") as f:
-            return GBFFParser.parse_record_string(f.read(), seq_parse)
+            record = GBFFParser.parse_record_string(f.read(), seq_parse)
+            if write:
+                output_path = path.with_suffix(f".{save_format}")
+                GBFFParser.save_record(record, output_path, save_format)
+            return record
 
     @staticmethod
     def parse_record_string(content: str, seq_parse: bool = True) -> _internal.GenbankRecord:
@@ -49,5 +53,14 @@ class GBFFParser:
         """Save a parsed Header to a file using the Rust engine. Formats: json, tsv."""
         try:
             _internal.save_header(header, str(output_path), format)
+        except ValueError as e:
+            raise GBFFParseError(f"Rust engine failed to save: {e}")
+
+
+    @staticmethod
+    def save_record(record: _internal.GenbankRecord, output_path: Union[str, Path], format: str = "json") -> None:
+        """Save GBFF record to a file using the Rust engine. Formats: json."""
+        try:
+            _internal.save_record(record, str(output_path), format)
         except ValueError as e:
             raise GBFFParseError(f"Rust engine failed to save: {e}")

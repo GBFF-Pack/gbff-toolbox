@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use crate::models::Header;
+use crate::models::{Header, GenbankRecord, Feature};
 
 pub fn save_header_json(header: &Header, path: &str) -> Result<(), String> {
     let file =  File::create(path).map_err(|e| e.to_string())?;
@@ -33,4 +33,22 @@ pub fn save_header_tsv(header: &Header, path: &str) -> Result<(), String> {
 
     Ok(())
     
+}
+
+pub fn save_genbank_record_json(record: &GenbankRecord, path: &str) -> Result<(), String> {
+    let file =  File::create(path).map_err(|e| e.to_string())?;
+    let mut writer = BufWriter::new(file);
+    serde_json::to_writer_pretty(&mut writer, &record).map_err(|e| e.to_string())
+}
+
+pub fn save_origin_as_fasta(record: &GenbankRecord, path: &str) -> Result<(), String> {
+    let file =  File::create(path).map_err(|e| e.to_string())?;
+    let mut writer = BufWriter::new(file);
+    writeln!(writer, ">{}", record.header.locus.name).map_err(|e| e.to_string())?;
+    if Some(record.origin.as_ref().unwrap_or(&"".to_string())) != None {
+        writeln!(writer, "{}", record.origin.as_ref().unwrap_or(&"".to_string())).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+
+
 }
