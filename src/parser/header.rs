@@ -104,25 +104,56 @@ fn parse_reference(input: &str) -> IResult<&str, Reference> {
     let (input, range) = parse_till_eol(input)?;
     let (input, _) = multispace1(input)?;
 
-    let (input, _) = tag("AUTHORS")(input)?;
+    let (input, _) = if input.starts_with("AUTHORS") {
+        tag("AUTHORS")(input)?
+    } else {
+        tag("CONSRTM")(input)?
+    };
     let (input, authors_raw) = parse_till_content(input, "TITLE")?;
 
     let (input, _) = tag("TITLE")(input)?;
     let (input, title_raw) = parse_till_content(input, "JOURNAL")?;
 
     let (input, _) = tag("JOURNAL")(input)?;
-    let (input, journal_raw) = parse_till_content(input, "PUBMED")
+    let (mut input, journal_raw) = parse_till_content(input, "PUBMED")
+        .or_else(|_| parse_till_content(input, "REMARK"))
         .or_else(|_| parse_till_content(input, "REFERENCE"))
         .or_else(|_| parse_till_content(input, "COMMENT"))
         .or_else(|_| parse_till_content(input, "FEATURES"))?;
 
-    let (input, pubmed_raw) =
-        opt((tag("PUBMED"), space1, parse_till_eol, opt(multispace1))).parse(input)?;
+    let mut pubmed: Option<String> = None;
+    let mut remark: Option<String> = None;
+
+    loop {
+        if input.starts_with("PUBMED") {
+            let (next, (_, _, id, _)) =
+                (tag("PUBMED"), space1, parse_till_eol, opt(multispace1)).parse(input)?;
+            pubmed = Some(id.trim().to_string());
+            input = next;
+            continue;
+        }
+
+        if input.starts_with("REMARK") {
+            let (next, (_, _, remark_raw)) = (
+                tag("REMARK"),
+                space1,
+                |i| parse_till_content(i, "PUBMED")
+                    .or_else(|_| parse_till_content(i, "REFERENCE"))
+                    .or_else(|_| parse_till_content(i, "COMMENT"))
+                    .or_else(|_| parse_till_content(i, "FEATURES")),
+            )
+                .parse(input)?;
+            remark = Some(normalize_ws(remark_raw));
+            input = next;
+            continue;
+        }
+
+        break;
+    }
 
     let authors = normalize_ws(authors_raw);
     let title = normalize_ws(title_raw);
     let journal = normalize_ws(journal_raw);
-    let pubmed = pubmed_raw.map(|(_, _, id, _)| id.trim().to_string());
 
     Ok((
         input,
@@ -132,7 +163,8 @@ fn parse_reference(input: &str) -> IResult<&str, Reference> {
             authors,
             title,
             journal,
-            pubmed
+            pubmed,
+            remark,
         },
     ))
 }
@@ -159,12 +191,57 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
     let version = version_raw.trim().to_string();
     let (input, _) = multispace1(input)?;
 
-    let (input, datasource_raw) = opt((
-        tag("DBSOURCE"),
-        space1,
-        |i| parse_till_content(i, "KEYWORDS"),
-    )).parse(input)?;
-    let datasource = datasource_raw.map(|(_, _, ds)| ds.trim().replace('\n', ""));
+    let mut input = input;
+    let mut datasource: Option<String> = None;
+    let mut dblink_items: Vec<String> = Vec::new();
+
+    loop {
+        if input.starts_with("DBSOURCE") {
+            let (next, (_, _, ds_raw)) = (
+                tag("DBSOURCE"),
+                space1,
+                |i| {
+                    parse_till_content(i, "DBLINK")
+                        .or_else(|_| parse_till_content(i, "KEYWORDS"))
+                },
+            )
+                .parse(input)?;
+            datasource = Some(ds_raw.trim().replace('\n', ""));
+            input = next;
+            continue;
+        }
+
+        if input.starts_with("DBLINK") {
+            let (next, (_, _, db_raw)) = (
+                tag("DBLINK"),
+                space1,
+                |i| {
+                    parse_till_content(i, "DBSOURCE")
+                        .or_else(|_| parse_till_content(i, "KEYWORDS"))
+                },
+            )
+                .parse(input)?;
+
+            dblink_items.extend(
+                db_raw
+                    .lines()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string),
+            );
+
+            input = next;
+            continue;
+        }
+
+        break;
+    }
+
+    let dblink = if dblink_items.is_empty() {
+        None
+    } else {
+        Some(dblink_items)
+    };
 
     let (input, _) = tag("KEYWORDS")(input)?;
     let (input, _) = space1(input)?;
@@ -204,6 +281,7 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
             description,
             accession,
             version,
+            dblink,
             datasource,
             keywords,
             source,

@@ -1,6 +1,6 @@
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
-use crate::strand;
+use crate::enums;
 
 #[derive(Debug, Serialize, Clone, PartialEq)]
 #[pyclass]
@@ -47,6 +47,8 @@ pub struct Reference{
     pub journal: String,
     #[pyo3(get)]
     pub pubmed: Option<String>,
+    #[pyo3(get)]
+    pub remark: Option<String>,
 }
 
 
@@ -62,6 +64,8 @@ pub struct Header{
     pub accession: Vec<String>,
     #[pyo3(get)]
     pub version: String,
+    #[pyo3(get)]
+    pub dblink: Option<Vec<String>>,
     #[pyo3(get)]
     pub datasource: Option<String>,
     #[pyo3(get)]
@@ -103,9 +107,13 @@ pub struct Location{
     #[pyo3(get)]
     pub end: u64,
     #[pyo3(get)]
-    pub strand_type: strand::StrandType,
+    pub location_atom_kind: enums::LocationAtomKind,
     #[pyo3(get)]
-    pub strand_qual: strand::StrandQual,
+    pub location_group_kind: enums::LocationGroupKind,
+    #[pyo3(get)]
+    pub strand_type: enums::StrandType,
+    #[pyo3(get)]
+    pub strand_qual: enums::StrandQual,
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq)]

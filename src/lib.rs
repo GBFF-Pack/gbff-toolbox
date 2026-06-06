@@ -9,7 +9,7 @@ use pyo3::exceptions::PyValueError;
 
 pub mod models;
 pub mod parser;
-pub mod strand;
+pub mod enums;
 
 #[pyfunction]
 fn parse_raw(content: String) -> PyResult<models::Header> {
@@ -46,6 +46,22 @@ fn save_record(record: models::GenbankRecord, path: String, format: String) -> P
     result.map_err(|e| PyValueError::new_err(e))
 }
 
+#[pyfunction]
+fn parse_selected_feature_region(origin: String, locations: Vec<models::Location>) -> String {
+        parser::parser::parse_selected_region(&origin, &locations)
+}
+
+#[pyfunction]
+fn save_selected_fasta(
+    header_name: String,
+    seq: String,
+    path: String
+) -> PyResult<()> {
+    parser::writer::save_feature_location_as_fasta(&header_name, &seq, &path)
+        .map_err(|e| PyValueError::new_err(e))
+}
+
+
 #[pymodule]
 #[pyo3(name = "_internal")]
 fn gbff_toolbox(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -53,6 +69,8 @@ fn gbff_toolbox(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(save_header, m)?)?;
     m.add_function(wrap_pyfunction!(parse_record, m)?)?;
     m.add_function(wrap_pyfunction!(save_record, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_selected_feature_region, m)?)?;
+    m.add_function(wrap_pyfunction!(save_selected_fasta, m)?)?;
     m.add_class::<models::Locus>()?;
     m.add_class::<models::Source>()?;
     m.add_class::<models::Reference>()?;
@@ -61,8 +79,10 @@ fn gbff_toolbox(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<models::GenbankRecord>()?;
     m.add_class::<models::Feature>()?;
     m.add_class::<models::Qualifier>()?;
-    m.add_class::<strand::StrandType>()?;
-    m.add_class::<strand::StrandQual>()?;
+    m.add_class::<enums::StrandType>()?;
+    m.add_class::<enums::StrandQual>()?;
+    m.add_class::<enums::LocationAtomKind>()?;
+    m.add_class::<enums::LocationGroupKind>()?;
 
     Ok(())
 }

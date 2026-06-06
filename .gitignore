@@ -83,3 +83,5 @@ python/gbff_toolbox/libgbff_toolbox.dylib.dSYM/
 *.fasta
 *.gb
 *.gp
+*.err
+*.out

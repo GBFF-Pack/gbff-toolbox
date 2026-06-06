@@ -8,89 +8,242 @@ use nom::{
     Parser,
     error::{Error, ErrorKind},
 };
+
 use crate::models::{Feature, Qualifier, Location};
-use crate::strand::{StrandType, StrandQual};
+use crate::enums::{StrandType, StrandQual, LocationAtomKind, LocationGroupKind};
 
 fn normalize_multiline(input: &str) -> String {
-    input.lines().map(str::trim).collect::<String>()
+    if input.lines().count() == 1 && !input.contains("  ") {
+        input.to_string()
+    } else {
+        input.lines().map(str::trim).collect::<String>()
+    }
+}
+
+fn split_location(input: &str) -> Vec<&str> {
+    let mut output = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0usize;
+
+    for (i, character) in input.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                output.push(input[start..i].trim());
+                start = i+1;
+            }
+            _ => {}
+        }
+    }
+    output.push(input[start..].trim());
+    output.into_iter().filter(|x| !x.is_empty()).collect()
+}
+
+fn parse_int_token<'a>(token: &str, err_input: &'a str) -> Result<u64, nom::Err<Error<&'a str>>> {
+    token
+        .parse::<u64>()
+        .map_err(|_| nom::Err::Error(Error::new(err_input, ErrorKind::Digit)))
+}
+
+fn parse_location_atom<'a>(
+    atom: &str,
+    strand_type: StrandType,
+    group_kind: LocationGroupKind,
+    output: &mut Vec<Location>,
+    err_input: &'a str,
+) -> Result<(), nom::Err<Error<&'a str>>> {
+    let has_left = atom.contains('<');
+    let has_right = atom.contains('>');
+
+    let strand_qual = match (has_left, has_right) {
+        (true, true) => StrandQual::Partial,
+        (true, false) => StrandQual::Partial5,
+        (false, true) => StrandQual::Partial3,
+        _ => StrandQual::Complete,
+    };
+
+    // 2. Range (e.g., 9161..>9875)
+    if let Some((start_raw, end_raw)) = atom.split_once("..") {
+        // Trim AFTER splitting so we catch inner arrows!
+        let clean_start = start_raw.trim_matches(|c| c == '<' || c == '>');
+        let clean_end = end_raw.trim_matches(|c| c == '<' || c == '>');
+
+        let start = parse_int_token(clean_start, err_input)?;
+        let end = parse_int_token(clean_end, err_input)?;
+        output.push(Location {
+            start,
+            end,
+            location_atom_kind: LocationAtomKind::Range,
+            location_group_kind: group_kind,
+            strand_type,
+            strand_qual,
+        });
+        return Ok(());
+    }
+
+    // 3. Between (e.g., 123^124)
+    if let Some((start_raw, end_raw)) = atom.split_once('^') {
+        let clean_start = start_raw.trim_matches(|c| c == '<' || c == '>');
+        let clean_end = end_raw.trim_matches(|c| c == '<' || c == '>');
+
+        let start = parse_int_token(clean_start, err_input)?;
+        let end = parse_int_token(clean_end, err_input)?;
+        output.push(Location {
+            start,
+            end,
+            location_atom_kind: LocationAtomKind::Between,
+            location_group_kind: group_kind,
+            strand_type,
+            strand_qual,
+        });
+        return Ok(());
+    }
+
+    // 4. Within (e.g., 123.125)
+    if let Some((start_raw, end_raw)) = atom.split_once('.') {
+        let clean_start = start_raw.trim_matches(|c| c == '<' || c == '>');
+        let clean_end = end_raw.trim_matches(|c| c == '<' || c == '>');
+
+        let start = parse_int_token(clean_start, err_input)?;
+        let end = parse_int_token(clean_end, err_input)?;
+        output.push(Location {
+            start,
+            end,
+            location_atom_kind: LocationAtomKind::Within,
+            location_group_kind: group_kind,
+            strand_type,
+            strand_qual,
+        });
+        return Ok(());
+    }
+
+    // 5. Single point (e.g., <123)
+    let clean_point = atom.trim_matches(|c| c == '<' || c == '>');
+    let point = parse_int_token(clean_point, err_input)?;
+    output.push(Location {
+        start: point,
+        end: point,
+        location_atom_kind: LocationAtomKind::Single,
+        location_group_kind: group_kind,
+        strand_type,
+        strand_qual,
+    });
+
+    Ok(())
+}
+
+fn parse_location_expression<'a>(
+    expr: &str,
+    strand_type: StrandType,
+    location_group: LocationGroupKind,
+    output: &mut Vec<Location>,
+    err_input: &'a str,
+) -> Result<(), nom::Err<Error<&'a str>>> {
+    let loc = expr.trim();
+
+    if loc.starts_with("complement(") && loc.ends_with(')') {
+        let inner = &loc["complement(".len()..loc.len() - 1];
+        return parse_location_expression(
+            inner,
+            StrandType::Complementary,
+            location_group,
+            output,
+            err_input,
+        );
+    }
+
+    if loc.starts_with("join(") && loc.ends_with(')') {
+        let inner = &loc["join(".len()..loc.len() - 1];
+        for part in split_location(inner) {
+            parse_location_expression(
+                part,
+                strand_type,
+                LocationGroupKind::Join,
+                output,
+                err_input,
+            )?;
+        }
+        return Ok(());
+    }
+
+    if loc.starts_with("order(") && loc.ends_with(')') {
+        let inner = &loc["order(".len()..loc.len() - 1];
+        for part in split_location(inner) {
+            parse_location_expression(
+                part,
+                strand_type,
+                LocationGroupKind::Order,
+                output,
+                err_input,
+            )?;
+        }
+        return Ok(());
+    }
+
+    parse_location_atom(loc, strand_type, location_group, output, err_input)
 }
 
 fn parse_location_from_line(input: &str) -> IResult<&str, Vec<Location>> {
-    // First, it should scan the first words before getting to the location
-    // Location in GBFF Feature looks like this:
-    // 1. Complete: 1..5028
-    // 2. Complement: complement(1..5028)
-    // 3. 5' Partial:  <1..206
-    // 4. 3' Partial: 4821..>5028
-    // 5. 5' Partial and 3' Partial ending: <1..>206
-    let (input, loc_raw) = take_while1(|c: char| !c.is_whitespace())(input)?;
-    let mut loc_string = loc_raw.to_string();
-    let mut loc_type = StrandType::Complete; // As default, let's assume that strand is complete
-    let mut loc_qual = StrandQual::Complete;
+    let (next_input, first_part) = take_while1(|c: char| !c.is_whitespace())(input)?;
 
-    // Check for complement at first
-    if loc_string.starts_with("complement(") && loc_string.ends_with(')') {
-        loc_type = StrandType::Complementary;
-        loc_string = loc_string["complement(".len()..loc_string.len() - 1].to_string();
+    let mut depth: i32 = 0;
+    for &b in first_part.as_bytes() {
+        if b == b'(' { depth += 1; }
+        else if b == b')' { depth -= 1; }
     }
 
-    let parts: Vec<&str> = if loc_string.starts_with("join(") && loc_string.ends_with(')') {
-        let inner = &loc_string["join(".len()..loc_string.len() - 1];
-        inner
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect()
-    } else {
-        vec![loc_string.as_str()]
-    };
+    if depth <= 0 && !first_part.ends_with(',') {
+        let mut output = Vec::new();
+        parse_location_expression(
+            first_part,
+            StrandType::Original,
+            LocationGroupKind::Single,
+            &mut output,
+            input,
+        )?;
+        return Ok((next_input, output));
+    }
 
-    let mut locations = Vec::new();
-    
-    for part in parts {
-        let mut part_string = part.to_string();
-        
-        if part_string.contains('<') && loc_string.contains('>') {
-            loc_qual = StrandQual::Partial;
-        } else if part_string.contains('<') {
-            loc_qual = StrandQual::Partial5;
-        } else if part_string.contains('>') {
-            loc_qual = StrandQual::Partial3;
+    let mut rest = next_input;
+    let mut loc_raw = String::with_capacity(128);
+    loc_raw.push_str(first_part);
+
+    loop {
+        let cursor = rest.trim_start_matches(|c: char| c.is_whitespace());
+
+        if cursor.starts_with('/') || cursor.is_empty() {
+            break;
         }
-        part_string = part_string.replace(['<', '>'], "");
-    
-        // After processing, identify the start and the end.
-    
-        let (start_raw, end_raw) = part_string
-            .split_once("..")
-            .ok_or_else(|| nom::Err::Error(Error::new(input, ErrorKind::Tag)))?;
-    
-        let start: u64 = start_raw
-            .parse()
-            .map_err(|_| nom::Err::Error(Error::new(input, ErrorKind::Digit)))?;
-    
-        let end: u64 = end_raw
-            .parse()
-            .map_err(|_| nom::Err::Error(Error::new(input, ErrorKind::Digit)))?;
-        
-        locations.push(Location {
-            start,
-            end,
-            strand_type: loc_type,
-            strand_qual: loc_qual,
-        });
+
+        let (next, part) = take_while1(|c: char| !c.is_whitespace())(cursor)?;
+        loc_raw.push_str(part);
+
+        for &b in part.as_bytes() {
+            if b == b'(' { depth += 1; }
+            else if b == b')' { depth -= 1; }
+        }
+
+        rest = next;
+
+        if depth <= 0 && !loc_raw.ends_with(',') {
+            break;
+        }
     }
-    Ok((
-        input,
-        locations,
-    ))
+
+    let mut output = Vec::new();
+    parse_location_expression(
+        &loc_raw,
+        StrandType::Original,
+        LocationGroupKind::Single,
+        &mut output,
+        rest,
+    )?;
+
+    Ok((rest, output))
 }
 
 fn parse_qualifier(input: &str) -> IResult<&str, Qualifier> {
-    // Qualifier form is as follows:
-    // 1. /key="value"
-    // 2. /key
-    // 3. /key=1
     let (input, _) = tag("/")(input)?;
     let (input, key) = take_while1(|c: char| c != '=' && !c.is_whitespace())(input)?;
 
@@ -110,20 +263,9 @@ fn parse_qualifier(input: &str) -> IResult<&str, Qualifier> {
             value: value.map(normalize_multiline),
         },
     ))
-
 }
 
 pub fn parse_feature(input: &str) -> IResult<&str, Feature> {
-    // Feature line looks like this:
-    // source          1..5028
-    //     /organism="Saccharomyces cerevisiae"
-    //     /mol_type="genomic DNA"
-    //     /db_xref="taxon:4932"
-    //     /chromosome="IX"
-    // mRNA ...
-
-    // take tag and location first
-
     let input = input.trim_start_matches(|c: char| c.is_whitespace());
     let (input, key) = take_while1(|c: char| !c.is_whitespace())(input)?;
     let (input, _) = space1(input)?;
@@ -132,7 +274,7 @@ pub fn parse_feature(input: &str) -> IResult<&str, Feature> {
     let mut qualifiers = Vec::new();
     let mut rest = input;
 
-    loop{
+    loop {
         let cursor = rest.trim_start_matches(|c: char| c.is_whitespace());
         if !cursor.starts_with('/') {
             rest = cursor;
@@ -142,6 +284,7 @@ pub fn parse_feature(input: &str) -> IResult<&str, Feature> {
         qualifiers.push(qualifier);
         rest = next;
     }
+
     Ok((
         rest,
         Feature {
@@ -151,5 +294,3 @@ pub fn parse_feature(input: &str) -> IResult<&str, Feature> {
         },
     ))
 }
-
-

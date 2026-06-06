@@ -2,7 +2,7 @@ from typing import List, Optional
 
 ## RUST ENUMS
 class StrandType:
-    complete: "StrandType"
+    original: "StrandType"
     complementary: "StrandType"
 
 class StrandQual:
@@ -10,6 +10,19 @@ class StrandQual:
     partial5: "StrandQual"
     partial3: "StrandQual"
     partial: "StrandQual"
+    
+    
+class LocationAtomKind:
+    range: "LocationAtomKind"
+    single: "LocationAtomKind"
+    between: "LocationAtomKind"
+    within: "LocationAtomKind"
+
+
+class LocationGroupKind:
+    simple: "LocationGroupKind"
+    join: "LocationGroupKind"
+    order: "LocationGroupKind"
 
 
 ## RUST CLASSES
@@ -49,6 +62,8 @@ class Header:
 class Location:
     start: int
     end: int
+    location_atom_kind: LocationAtomKind
+    location_group_kind: LocationGroupKind
     strand_type: StrandType
     strand_qual: StrandQual
 
@@ -75,3 +90,8 @@ def parse_record(content: str, seq_parse: bool) -> GenbankRecord: ...
 def save_header(header: Header, path: str, format: str) -> None: ...
 
 def save_record(record: GenbankRecord, path: str, format: str) -> None: ...
+
+def parse_selected_feature_region(origin: str, locations: List[Location]) -> str: ...
+
+def save_selected_fasta(header_name: str, sequence: str, path: str) -> None: ...
+
