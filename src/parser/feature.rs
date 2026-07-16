@@ -243,18 +243,48 @@ fn parse_location_from_line(input: &str) -> IResult<&str, Vec<Location>> {
     Ok((rest, output))
 }
 
+fn parse_paren_content(input: &str) -> IResult<&str, &str> {
+    let mut depth = 0i32;
+
+    for (i, ch) in input.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                if depth == 0 {
+                    return Ok((&input[i..], &input[..i]));
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+
+    Err(nom::Err::Error(Error::new(input, ErrorKind::TakeUntil)))
+}
+
 fn parse_qualifier(input: &str) -> IResult<&str, Qualifier> {
     let (input, _) = tag("/")(input)?;
     let (input, key) = take_while1(|c: char| c != '=' && !c.is_whitespace())(input)?;
 
-    let (input, value) = opt(preceded(
-        tag("="),
-        alt((
-            preceded(tag("\""), terminated(take_until("\""), tag("\""))),
-            take_while1(|c: char| !c.is_whitespace()),
-        )),
-    ))
-        .parse(input)?;
+    let (input, value) = if key == "anticodon" || key == "transl_except" {
+        opt(preceded(
+            tag("="),
+            preceded(
+                tag("("),
+                terminated(parse_paren_content, tag(")")),
+            ),
+        ))
+            .parse(input)?
+    } else {
+        opt(preceded(
+            tag("="),
+            alt((
+                preceded(tag("\""), terminated(take_until("\""), tag("\""))),
+                take_while1(|c: char| !c.is_whitespace()),
+            )),
+        ))
+            .parse(input)?
+    };
 
     Ok((
         input,

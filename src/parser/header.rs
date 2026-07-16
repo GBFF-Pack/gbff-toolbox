@@ -100,9 +100,17 @@ fn parse_reference(input: &str) -> IResult<&str, Reference> {
     let (input, _) = space1(input)?;
     let (input, number_raw) = parse_u64(input)?;
     let number = number_raw as u32;
-    let (input, _) = space1(input)?;
-    let (input, range) = parse_till_eol(input)?;
+    let (input, _) = opt(space1).parse(input)?;
+    let (input, range_candidate) = parse_till_eol(input)?;
     let (input, _) = multispace1(input)?;
+
+    let range = if range_candidate.trim().starts_with('(') {
+        range_candidate.trim().to_string()
+    } else {
+        String::new()
+    };
+
+    let input = input.trim_start_matches(|c: char| c.is_whitespace());
 
     let (input, _) = if input.starts_with("AUTHORS") {
         tag("AUTHORS")(input)?
