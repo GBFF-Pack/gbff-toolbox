@@ -4,6 +4,7 @@ from typing import List, Optional
 class StrandType:
     original: "StrandType"
     complementary: "StrandType"
+    mixed: "StrandType"
 
 class StrandQual:
     complete: "StrandQual"
@@ -75,6 +76,7 @@ class Feature:
     key: str
     location: List[Location]
     qualifiers: List[Qualifier]
+    strand_type: StrandType
 
 class GenbankRecord:
     header: Header

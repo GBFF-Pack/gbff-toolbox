@@ -1,3 +1,8 @@
+//! Top-level record assembly: combines [`crate::parser::header`] and
+//! [`crate::parser::feature`] into a whole [`GenbankRecord`], parses the
+//! `ORIGIN` sequence block, and extracts the sequence for an arbitrary set
+//! of [`Location`]s (the "extract feature" / "extract multiple" API).
+
 use nom::{
     bytes::complete::{tag, take_until, take_till},
     combinator::{opt},
@@ -9,6 +14,12 @@ use crate::enums::{LocationAtomKind, StrandType};
 use crate::models::{GenbankRecord, Feature, Location};
 use crate::parser::{header, feature};
 
+/// Post-processes a just-parsed [`Feature`]'s qualifiers in place.
+///
+/// Currently only touches `/translation`: GenBank wraps long amino-acid
+/// translations across multiple indented lines, and this collapses that
+/// back into one unbroken string (removing the line-wrap whitespace that
+/// would otherwise be embedded in the sequence).
 fn normalize_feature_qualifiers(feature: &mut Feature) {
     for q in &mut feature.qualifiers {
         if q.key == "translation" {
@@ -18,6 +29,32 @@ fn normalize_feature_qualifiers(feature: &mut Feature) {
         }
     }
 }
+
+/// Parses a whole GBFF file (or, more precisely, a whole GenBank record --
+/// see the multi-record note below) into a [`GenbankRecord`].
+///
+/// This is the top-level entry point used by `parse_record`/
+/// `GBFFParser.parse_record_string`. It:
+/// 1. Delegates the header (`LOCUS` through `COMMENT`) to
+///    [`header::parse_header`].
+/// 2. Consumes the `FEATURES` line, then loops calling
+///    [`feature::parse_feature`] once per entry until it hits `ORIGIN`,
+///    `//`, or end of input, normalizing each feature's qualifiers as it
+///    goes.
+/// 3. If `seq_parse` is `true` and the file has an `ORIGIN` section,
+///    parses it via [`parse_origin`]; otherwise `origin` is left `None`
+///    (skipping this is meaningfully faster for callers that only need the
+///    header/features, e.g. a quick metadata scan).
+///
+/// Note this only parses a *single* record: a multi-record GBFF file (one
+/// `LOCUS`...`//` block after another) needs to be split on `//` by the
+/// caller first and each chunk parsed separately -- there's no looping over
+/// records here.
+///
+/// # Errors
+/// Returns a `nom` parse error if the header or any feature fails to parse,
+/// or if a feature parse doesn't consume any input (guards against an
+/// infinite loop on malformed input).
 pub fn parse_genbank_record(input: &str, seq_parse: bool) -> IResult<&str, GenbankRecord>{
     // Parses whole GBFF file into GenbankRecord struct. It calls the functions from other files
     // At first, parse header
@@ -68,6 +105,10 @@ pub fn parse_genbank_record(input: &str, seq_parse: bool) -> IResult<&str, Genba
     ))
 }
 
+/// Parses the `ORIGIN` section: strips the `ORIGIN` tag/description line,
+/// then reads each numbered sequence line up to `//` (or end of input),
+/// keeping only the alphabetic characters (dropping line numbers and
+/// whitespace) and upper-casing the result.
 fn parse_origin(input: &str) -> IResult<&str, String>{
     let (input, _) = tag("ORIGIN")(input)?;
     let (input, _) = take_till(|c| c == '\n')(input)?;
@@ -93,6 +134,13 @@ fn parse_origin(input: &str) -> IResult<&str, String>{
     Ok((rest, sequence.to_uppercase()))
 }
 
+/// Reverse-complements a nucleotide sequence (reverses the string, then
+/// swaps A<->T and G<->C).
+///
+/// Any character outside `A`/`T`/`G`/`C` (e.g. an ambiguity code like `N`,
+/// or lowercase input) is passed through unchanged rather than complemented
+/// -- so mixed-case or IUPAC-ambiguous input will not be fully complemented,
+/// only reversed.
 fn reverse_complement(seq: &str) -> String {
     seq.chars()
         .rev()
@@ -106,6 +154,34 @@ fn reverse_complement(seq: &str) -> String {
         .collect()
 }
 
+/// Extracts and assembles the sequence for a set of [`Location`]s against a
+/// record's `origin` sequence -- the core of the "extract feature" API
+/// (`parse_selected_feature_region` in `lib.rs`, used by both single- and
+/// multi-feature extraction callers).
+///
+/// For each location atom, in order:
+/// - Slices `origin` according to [`crate::enums::LocationAtomKind`]
+///   (`Range` -> `[start-1, end)`, `Single` -> one base, `Between` -> the
+///   two bases either side of the insertion point, `Within` -> the base(s)
+///   strictly between `start` and `end`). Out-of-bounds slices yield an
+///   empty string rather than panicking.
+/// - Reverse-complements that slice if the atom's own `strand_type` is
+///   [`StrandType::Complementary`].
+///
+/// The per-atom results are then concatenated in `locations` order -- which
+/// is the order they appeared inside `join(...)`, and thus the correct
+/// assembly order for split/trans-spliced features (see `rps12`-style
+/// genes, where `join(complement(a..b), c..d)` means "reverse-complement
+/// the first exon, then append the second exon", not "reverse-complement
+/// the whole assembled thing").
+///
+/// One exception: if *every* atom in a multi-part location is complementary
+/// (a plain `complement(join(...))`, as opposed to a mixed-strand join),
+/// the parts are reversed before concatenating -- because in that case the
+/// parts are listed in *genomic* order but need to be assembled in
+/// *transcript* order, which is the reverse.
+///
+/// Returns an empty string if `locations` is empty.
 pub fn parse_selected_region(origin: &str, locations: &[Location]) -> String{
     if locations.is_empty() {
         return String::new();

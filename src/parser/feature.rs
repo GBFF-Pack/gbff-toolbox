@@ -1,3 +1,16 @@
+//! Parses one entry of the `FEATURES` table (key, location, and
+//! `/qualifiers`) into a [`Feature`].
+//!
+//! The tricky part of this module is the location grammar:
+//! `complement(...)`, `join(...)`, and `order(...)` can nest arbitrarily
+//! (e.g. `join(complement(1..10),complement(20..30))` or
+//! `complement(join(1..10,20..30))`), and a feature's location can itself
+//! span multiple physical lines before the first `/qualifier` starts. The
+//! parsing here is hand-rolled (recursive descent for the
+//! `complement`/`join`/`order` wrapping, `nom` for token-level parsing)
+//! rather than a single `nom` grammar, because tracking paren depth across
+//! possibly-multiple lines is awkward to express as pure combinators.
+
 use nom::{
     bytes::complete::{tag, take_while1, take_until},
     branch::alt,
@@ -12,6 +25,15 @@ use nom::{
 use crate::models::{Feature, Qualifier, Location};
 use crate::enums::{StrandType, StrandQual, LocationAtomKind, LocationGroupKind};
 
+/// Collapses a qualifier value that was written across multiple indented
+/// continuation lines (e.g. a long `/note="..."`) back into one string.
+///
+/// Single-line values with no double-space run are returned unchanged (the
+/// common case, left untouched to avoid any surprise whitespace collapsing
+/// on plain values); anything else has each line trimmed and the lines
+/// joined with no separator, since GenBank wraps prose by breaking
+/// mid-word/mid-space rather than at soft-wrap boundaries a simple `join("
+/// ")` would assume.
 fn normalize_multiline(input: &str) -> String {
     if input.lines().count() == 1 && !input.contains("  ") {
         input.to_string()
@@ -20,6 +42,12 @@ fn normalize_multiline(input: &str) -> String {
     }
 }
 
+/// Splits the comma-separated inner content of a `join(...)`/`order(...)`
+/// into its top-level parts, respecting nested parentheses (so a comma
+/// inside a nested `complement(...)` doesn't split there).
+///
+/// E.g. `"complement(1..10),20..30"` -> `["complement(1..10)", "20..30"]`.
+/// Empty parts (from trailing/stray commas) are dropped.
 fn split_location(input: &str) -> Vec<&str> {
     let mut output = Vec::new();
     let mut start = 0usize;
@@ -40,12 +68,28 @@ fn split_location(input: &str) -> Vec<&str> {
     output.into_iter().filter(|x| !x.is_empty()).collect()
 }
 
+/// Parses a bare integer token, mapping a failure to a `nom` error anchored
+/// at `err_input` (the outer location string) rather than `token` itself,
+/// so parse errors point at something the caller can locate in the
+/// original input.
 fn parse_int_token<'a>(token: &str, err_input: &'a str) -> Result<u64, nom::Err<Error<&'a str>>> {
     token
         .parse::<u64>()
         .map_err(|_| nom::Err::Error(Error::new(err_input, ErrorKind::Digit)))
 }
 
+/// Parses one leaf location atom (not a `complement`/`join`/`order`
+/// wrapper) -- a range (`n..m`), a between-site (`n^m`), a within-site
+/// (`n.m`), or a single point (`n`) -- and pushes the resulting [`Location`]
+/// onto `output`.
+///
+/// Also derives [`StrandQual`] from whether the atom contains `<` and/or
+/// `>` partial-endpoint markers, and strips those markers before parsing
+/// the numeric coordinates. The four shapes are tried in order (range,
+/// between, within, single) via `split_once` on `".."`, `'^'`, then `'.'` --
+/// note a within-site (`n.m`, single dot) is only reached if the range
+/// check (`".."`,  two dots) didn't match first, so ranges are correctly
+/// preferred over within-sites despite both containing `.`.
 fn parse_location_atom<'a>(
     atom: &str,
     strand_type: StrandType,
@@ -133,6 +177,22 @@ fn parse_location_atom<'a>(
     Ok(())
 }
 
+/// Recursively resolves `complement(...)`/`join(...)`/`order(...)` wrapping
+/// around a location expression, pushing one or more [`Location`]s onto
+/// `output` as it bottoms out at leaf atoms.
+///
+/// - `complement(inner)`: recurses into `inner` with `strand_type` flipped
+///   to [`StrandType::Complementary`]. Note this means a `complement(...)`
+///   nested *inside* a `join(...)` correctly marks only that one part as
+///   complementary (the mixed-strand / trans-spliced case), since
+///   `strand_type` is threaded through the recursion rather than fixed at
+///   the top.
+/// - `join(inner)` / `order(inner)`: splits `inner` on top-level commas via
+///   [`split_location`] and recurses into each part with `location_group`
+///   set accordingly ([`LocationGroupKind::Join`] /
+///   [`LocationGroupKind::Order`]).
+/// - Anything else: not a wrapper, so it's a leaf -- delegates to
+///   [`parse_location_atom`].
 fn parse_location_expression<'a>(
     expr: &str,
     strand_type: StrandType,
@@ -184,6 +244,20 @@ fn parse_location_expression<'a>(
     parse_location_atom(loc, strand_type, location_group, output, err_input)
 }
 
+/// Reads a feature's location field off the front of `input` -- which may
+/// be a single token or may span several physical lines -- and parses it
+/// into one or more [`Location`]s.
+///
+/// GenBank feature locations are usually one whitespace-delimited token,
+/// but a long `join(...)` with many parts gets wrapped across multiple
+/// indented lines with no `/qualifier` marker distinguishing "still part of
+/// the location" from "next qualifier" except paren balance. So this reads
+/// the first token, and if its parentheses are already balanced (`depth <=
+/// 0`) and it doesn't end in a trailing comma, treats it as the whole
+/// location; otherwise it keeps consuming whitespace-delimited tokens
+/// (tracking paren depth across all of them) until depth returns to zero
+/// and the accumulated text doesn't end in a comma, or a `/` (the next
+/// qualifier) is reached.
 fn parse_location_from_line(input: &str) -> IResult<&str, Vec<Location>> {
     let (next_input, first_part) = take_while1(|c: char| !c.is_whitespace())(input)?;
 
@@ -243,6 +317,11 @@ fn parse_location_from_line(input: &str) -> IResult<&str, Vec<Location>> {
     Ok((rest, output))
 }
 
+/// Consumes everything up to the matching close-paren for an already-open
+/// paren group, tracking nested depth so an inner `(...)` doesn't end the
+/// match early. Used for qualifiers like `/anticodon=(pos:1..3,aa:Leu)`
+/// whose value itself contains parens/commas that a plain `take_until(")")`
+/// would mishandle.
 fn parse_paren_content(input: &str) -> IResult<&str, &str> {
     let mut depth = 0i32;
 
@@ -262,6 +341,17 @@ fn parse_paren_content(input: &str) -> IResult<&str, &str> {
     Err(nom::Err::Error(Error::new(input, ErrorKind::TakeUntil)))
 }
 
+/// Parses one `/key=value` (or bare `/key`) qualifier line into a
+/// [`Qualifier`].
+///
+/// `/anticodon=(...)` and `/transl_except=(...)` are special-cased to use
+/// [`parse_paren_content`] for their value (since their value is itself a
+/// parenthesized, comma-containing expression rather than a plain quoted
+/// string or bare token); every other qualifier's value is either a
+/// double-quoted string (quotes stripped) or a single unquoted token. A
+/// qualifier with no `=value` at all (e.g. `/pseudo`, `/trans_splicing`)
+/// gets `value: None`. Multi-line values are collapsed via
+/// [`normalize_multiline`].
 fn parse_qualifier(input: &str) -> IResult<&str, Qualifier> {
     let (input, _) = tag("/")(input)?;
     let (input, key) = take_while1(|c: char| c != '=' && !c.is_whitespace())(input)?;
@@ -295,6 +385,38 @@ fn parse_qualifier(input: &str) -> IResult<&str, Qualifier> {
     ))
 }
 
+/// Aggregates a feature's per-atom [`StrandType`]s (see
+/// [`crate::models::Location::strand_type`]) into one feature-level
+/// [`StrandType`] (see [`crate::models::Feature::strand_type`]):
+/// [`StrandType::Original`] if none of `locations` is complementary,
+/// [`StrandType::Complementary`] if *all* of them are, and
+/// [`StrandType::Mixed`] otherwise -- i.e. a `join(...)` whose parts don't
+/// all agree on strand, such as a trans-spliced gene split across both
+/// strands.
+fn classify_strand(locations: &[Location]) -> StrandType {
+    let complementary_count = locations.iter()
+        .filter(|l| l.strand_type == StrandType::Complementary)
+        .count();
+    match complementary_count {
+        0 => StrandType::Original,
+        n if n == locations.len() => StrandType::Complementary,
+        _ => StrandType::Mixed,
+    }
+}
+
+/// Parses one whole `FEATURES` table entry -- key, location, and all
+/// `/qualifiers` -- into a [`Feature`].
+///
+/// Called in a loop by
+/// [`crate::parser::parser::parse_genbank_record`], once per entry, until
+/// the next thing in the input isn't a feature anymore (`ORIGIN`, `//`, or
+/// end of input). Leading whitespace/indentation before the key is
+/// trimmed; the key is read as the first whitespace-delimited token, the
+/// location via [`parse_location_from_line`], and then qualifiers are
+/// read one by one via [`parse_qualifier`] for as long as the remaining
+/// input (after trimming) starts with `/`. The feature's overall
+/// [`crate::models::Feature::strand_type`] is derived from the parsed
+/// locations via [`classify_strand`].
 pub fn parse_feature(input: &str) -> IResult<&str, Feature> {
     let input = input.trim_start_matches(|c: char| c.is_whitespace());
     let (input, key) = take_while1(|c: char| !c.is_whitespace())(input)?;
@@ -315,12 +437,15 @@ pub fn parse_feature(input: &str) -> IResult<&str, Feature> {
         rest = next;
     }
 
+    let strand_type = classify_strand(&location);
+
     Ok((
         rest,
         Feature {
             key: key.to_string(),
             location,
             qualifiers,
+            strand_type,
         },
     ))
 }

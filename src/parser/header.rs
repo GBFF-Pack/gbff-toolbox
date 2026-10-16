@@ -1,3 +1,14 @@
+//! Parses the GenBank header: everything from `LOCUS` through `COMMENT`
+//! (i.e. up to, but not including, `FEATURES`), into a [`Header`].
+//!
+//! The parsers here are hand-written with `nom` rather than a single fixed
+//! grammar, because the header's optional sections (`DBSOURCE`, `DBLINK`,
+//! `REFERENCE`/`PUBMED`/`REMARK`, `COMMENT`) can each be present, absent, or
+//! repeated, and their relative order varies between GenBank/RefSeq/EMBL-ish
+//! files in the wild. Most of the "optional block" parsing below follows the
+//! same pattern: peek at the next tag with `starts_with`, and loop for as
+//! long as one of the expected tags keeps showing up.
+
 use nom::{
     bytes::complete::{tag, take_till, take_while1, take_until},
     combinator::{opt},
@@ -8,21 +19,41 @@ use nom::{
 
 use crate::models::{Locus, Source, Reference, Header};
 
+/// Consumes one whitespace-delimited token (used for the fixed-format
+/// tokens on the `LOCUS` line: name, unit, molecule type, topology,
+/// division, date).
 fn parse_word(input: &str) -> IResult<&str, &str>{
     take_while1(|c: char| !c.is_whitespace())(input)
 }
 
+/// Consumes everything up to (but not including) the next newline.
 fn parse_till_eol(input: &str) -> IResult<&str, &str>{
     take_till(|c| c == '\n')(input)
 }
 
+/// Consumes everything up to (but not including) the next occurrence of
+/// `input_after`. Used throughout to grab a field's raw text by naming
+/// whatever tag is expected to follow it (e.g. "everything up to
+/// `ACCESSION`" for the `DEFINITION` field).
 fn parse_till_content<'a>(input: &'a str, input_after: &str) -> IResult<&'a str, &'a str>{
     take_until(input_after)(input)
 }
 
+/// Collapses a field's raw multi-line text (as captured by
+/// [`parse_till_content`], which keeps embedded newlines and indentation)
+/// down to single-spaced text: splits on any whitespace run and rejoins
+/// with single spaces.
 fn normalize_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+/// Parses the `LOCUS` line into a [`Locus`].
+///
+/// Expects the fixed GenBank column order: name, length, unit, molecule
+/// type, topology, division, date -- each whitespace-separated. This does
+/// not tolerate a field being missing (unlike most other header parsers
+/// here, which handle optional sections); a `LOCUS` line short a field will
+/// fail to parse.
 fn parse_locus(input: &str) -> IResult<&str, Locus> {
     let (input, _) = tag("LOCUS")(input)?;
     let (input, _) = space1(input)?;
@@ -63,6 +94,11 @@ fn parse_locus(input: &str) -> IResult<&str, Locus> {
     )
 }
 
+/// Parses the `SOURCE`/`ORGANISM` block into a [`Source`].
+///
+/// The taxonomy lines following `ORGANISM` are read up to whichever of
+/// `REFERENCE`, `COMMENT`, or `FEATURES` comes next (tried in that order),
+/// since a file may have zero `REFERENCE` blocks and/or no `COMMENT`.
 fn parse_source(input: &str) -> IResult<&str, Source> {
     let (input, _) = tag("SOURCE")(input)?;
     let (input, _) = space1(input)?;
@@ -95,6 +131,12 @@ fn parse_source(input: &str) -> IResult<&str, Source> {
     ))
 }
 
+/// Parses one `REFERENCE` block into a [`Reference`].
+///
+/// Handles both `AUTHORS` and the consortium-authored `CONSRTM` variant,
+/// and loops to pick up an arbitrary number of trailing `PUBMED`/`REMARK`
+/// lines (either, both, or neither may be present, in either order) before
+/// the next section starts.
 fn parse_reference(input: &str) -> IResult<&str, Reference> {
     let (input, _) = tag("REFERENCE")(input)?;
     let (input, _) = space1(input)?;
@@ -177,6 +219,20 @@ fn parse_reference(input: &str) -> IResult<&str, Reference> {
     ))
 }
 
+/// Parses the whole header -- `LOCUS` through `COMMENT` -- into a [`Header`].
+///
+/// This is the entry point used by both the standalone `parse_raw`
+/// Python function and [`crate::parser::parser::parse_genbank_record`]
+/// (which calls this first, then hands the remaining input off to feature
+/// parsing). Required sections (`LOCUS`, `DEFINITION`, `ACCESSION`,
+/// `VERSION`, `KEYWORDS`, `SOURCE`/`ORGANISM`) must be present in that
+/// order; `DBSOURCE`, `DBLINK`, `REFERENCE` (zero or more), and `COMMENT`
+/// are all optional and are detected by peeking at the next tag rather than
+/// assumed to exist.
+///
+/// # Errors
+/// Returns a `nom` parse error if any *required* section's tag or expected
+/// structure isn't found.
 pub fn parse_header(input: &str) -> IResult<&str, Header> {
     let (input, locus) = parse_locus(input)?;
 
@@ -203,6 +259,8 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
     let mut datasource: Option<String> = None;
     let mut dblink_items: Vec<String> = Vec::new();
 
+    // DBSOURCE and DBLINK are both optional and either order is accepted;
+    // loop until neither tag matches next.
     loop {
         if input.starts_with("DBSOURCE") {
             let (next, (_, _, ds_raw)) = (
@@ -268,6 +326,8 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
 
     let (input, source) = parse_source(input)?;
 
+    // Zero or more REFERENCE blocks; stop as soon as one fails to parse
+    // (which happens naturally once we hit COMMENT/FEATURES instead).
     let mut references = Vec::new();
     let mut rest = input;
     while let Ok((next, reference)) = parse_reference(rest) {
@@ -275,6 +335,7 @@ pub fn parse_header(input: &str) -> IResult<&str, Header> {
         rest = next;
     }
 
+    // COMMENT is fully optional -- `opt` makes a missing COMMENT a non-error.
     let (rest, comment_raw) = opt((
         tag("COMMENT"),
         space1,

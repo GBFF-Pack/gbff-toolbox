@@ -2,6 +2,8 @@ from pathlib import Path
 from typing import Dict, Any, Union
 from . import _internal
 from .exceptions import GBFFParseError
+import os
+import argparse
 
 class GBFFParser:
     """Parser for GenBank Flat File (GBFF) format."""
