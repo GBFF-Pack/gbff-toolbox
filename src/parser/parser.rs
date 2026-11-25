@@ -109,12 +109,12 @@ pub fn parse_genbank_record(input: &str, seq_parse: bool) -> IResult<&str, Genba
 /// then reads each numbered sequence line up to `//` (or end of input),
 /// keeping only the alphabetic characters (dropping line numbers and
 /// whitespace) and upper-casing the result.
-fn parse_origin(input: &str) -> IResult<&str, String>{
+fn parse_origin(input: &str) -> IResult<&str, String> {
     let (input, _) = tag("ORIGIN")(input)?;
     let (input, _) = take_till(|c| c == '\n')(input)?;
     let (input, _) = opt(tag("\n")).parse(input)?;
 
-    let mut sequence = String::new();
+    let mut sequence: Vec<u8> = Vec::with_capacity(input.len());
     let mut rest = input;
 
     loop {
@@ -126,12 +126,15 @@ fn parse_origin(input: &str) -> IResult<&str, String>{
         }
 
         let (next, line) = take_until("\n")(cursor)?;
-        let clean_line: String = line.chars().filter(|c| c.is_ascii_alphabetic()).collect();
-        sequence.push_str(&clean_line);
+        sequence.extend(
+            line.bytes()
+                .filter(|b| b.is_ascii_alphabetic())
+                .map(|b| b.to_ascii_uppercase())
+        );
         rest = next;
     }
 
-    Ok((rest, sequence.to_uppercase()))
+    Ok((rest, String::from_utf8(sequence).unwrap()))
 }
 
 /// Reverse-complements a nucleotide sequence (reverses the string, then
@@ -142,16 +145,18 @@ fn parse_origin(input: &str) -> IResult<&str, String>{
 /// -- so mixed-case or IUPAC-ambiguous input will not be fully complemented,
 /// only reversed.
 fn reverse_complement(seq: &str) -> String {
-    seq.chars()
+    let bytes: Vec<u8> = seq
+        .bytes()
         .rev()
-        .map(|c| match c {
-            'A' => 'T',
-            'T' => 'A',
-            'G' => 'C',
-            'C' => 'G',
-            _ => c,
+        .map(|b| match b {
+            b'A' => b'T',
+            b'T' => b'A',
+            b'G' => b'C',
+            b'C' => b'G',
+            other => other,
         })
-        .collect()
+        .collect();
+    String::from_utf8(bytes).unwrap()
 }
 
 /// Extracts and assembles the sequence for a set of [`Location`]s against a

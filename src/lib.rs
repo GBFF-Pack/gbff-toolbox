@@ -46,8 +46,8 @@ pub mod enums;
 /// Raises `ValueError` if the header fails to parse (see
 /// [`parser::header::parse_header`] for what's required vs. optional).
 #[pyfunction]
-fn parse_raw(content: String) -> PyResult<models::Header> {
-    match parser::header::parse_header(&content) {
+fn parse_raw(content: &str) -> PyResult<models::Header> {
+    match parser::header::parse_header(content) {
         Ok((_remaining, header)) => Ok(header),
         Err(e) => Err(PyValueError::new_err(format!("Failed to parse HEADER: {:?}", e))),
     }
@@ -67,8 +67,8 @@ fn parse_raw(content: String) -> PyResult<models::Header> {
 /// # Errors
 /// Raises `ValueError` if the header or any feature fails to parse.
 #[pyfunction]
-fn parse_record(content: String, seq_parse: bool) -> PyResult<models::GenbankRecord> {
-    match parser::parser::parse_genbank_record(&content, seq_parse) {
+fn parse_record(content: &str, seq_parse: bool) -> PyResult<models::GenbankRecord> {
+    match parser::parser::parse_genbank_record(content, seq_parse) {
         Ok((_remaining, record)) => Ok(record),
         Err(e) => Err(PyValueError::new_err(format!("Failed to parse RECORD: {:?}", e))),
     }
