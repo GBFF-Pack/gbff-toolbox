@@ -11,8 +11,8 @@ class StrandQual:
     partial5: "StrandQual"
     partial3: "StrandQual"
     partial: "StrandQual"
-    
-    
+
+
 class LocationAtomKind:
     range: "LocationAtomKind"
     single: "LocationAtomKind"
@@ -21,7 +21,7 @@ class LocationAtomKind:
 
 
 class LocationGroupKind:
-    simple: "LocationGroupKind"
+    single: "LocationGroupKind"
     join: "LocationGroupKind"
     order: "LocationGroupKind"
 
@@ -48,12 +48,14 @@ class Reference:
     title: str
     journal: str
     pubmed: Optional[str]
+    remark: Optional[str]
 
 class Header:
     locus: Locus
     description: str
     accession: List[str]
     version: str
+    dblink: Optional[List[str]]
     datasource: Optional[str]
     keywords: List[str]
     source: Source
@@ -67,6 +69,7 @@ class Location:
     location_group_kind: LocationGroupKind
     strand_type: StrandType
     strand_qual: StrandQual
+    remote: Optional[str]
 
 class Qualifier:
     key: str
@@ -89,6 +92,8 @@ def parse_raw(content: str) -> Header: ...
 
 def parse_record(content: str, seq_parse: bool) -> GenbankRecord: ...
 
+def parse_records(content: str, seq_parse: bool) -> List[GenbankRecord]: ...
+
 def save_header(header: Header, path: str, format: str) -> None: ...
 
 def save_record(record: GenbankRecord, path: str, format: str) -> None: ...
@@ -97,3 +102,8 @@ def parse_selected_feature_region(origin: str, locations: List[Location]) -> str
 
 def save_selected_fasta(header_name: str, sequence: str, path: str) -> None: ...
 
+def ncbi_fasta_header(record: GenbankRecord, feature_index: int, protein: bool = False) -> str: ...
+
+def format_fasta(header: str, sequence: str, line_width: int = 70) -> str: ...
+
+def location_to_string(locations: List[Location]) -> str: ...

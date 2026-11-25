@@ -96,7 +96,8 @@ pub enum LocationGroupKind {
     #[pyo3(name = "join")]
     Join,
     /// One part of an `order(...)` group -- parts are related but, unlike
-    /// `join`, are not necessarily meant to be concatenated.
+    /// `join`, are not necessarily meant to be concatenated. Parts of a
+    /// `bond(...)` location (protein records) are grouped the same way.
     #[pyo3(name = "order")]
     Order,
 }

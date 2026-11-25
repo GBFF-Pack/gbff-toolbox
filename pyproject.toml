@@ -4,15 +4,47 @@ build-backend = "maturin"
 
 [project]
 name = "gbff-toolbox"
+description = "Fast GenBank Flat File (GBFF) parser with a Rust core and a Python API"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE.md"]
+authors = [{ name = "Jakub Gruszka" }]
 requires-python = ">=3.8"
+keywords = ["genbank", "gbff", "bioinformatics", "parser", "ncbi", "fasta"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: Implementation :: PyPy",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 dynamic = ["version"]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "pytest-cov>=4"]
+
+[project.urls]
+Homepage = "https://github.com/GBFF-Pack/gbff-toolbox"
+Repository = "https://github.com/GBFF-Pack/gbff-toolbox"
+Issues = "https://github.com/GBFF-Pack/gbff-toolbox/issues"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
 python-source = "python"
 module-name = "gbff_toolbox._internal"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["gbff_toolbox"]

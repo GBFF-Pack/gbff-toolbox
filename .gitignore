@@ -85,3 +85,12 @@ python/gbff_toolbox/libgbff_toolbox.dylib.dSYM/
 *.gp
 *.err
 *.out
+
+# Keep the test dataset even though the patterns above ignore *.gb, *.tsv, ...
+!tests/dataset_biopython/
+!tests/dataset_biopython/**
+
+# Coverage output
+coverage-*.xml
+coverage-*.lcov
+.DS_Store

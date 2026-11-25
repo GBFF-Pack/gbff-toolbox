@@ -1,0 +1,4 @@
+# Everything needed to build the package and run the test suites.
+-r requirements.txt
+pytest>=7
+pytest-cov>=4
