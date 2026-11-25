@@ -332,10 +332,11 @@ mod tests {
         let complement = [atom(1, 4, LocationAtomKind::Range, StrandType::Complementary)];
         assert_eq!(parse_selected_region(ORIGIN, &complement), "TTTT");
 
-        // complement(join(1..2,5..6)) = revcomp(AA + CC) = GGTT
+        // complement(join(1..2,5..6)) = revcomp(AA + CC) = GGTT; the parser
+        // stores its parts in assembly order (5..6 first).
         let all_complement = [
-            atom(1, 2, LocationAtomKind::Range, StrandType::Complementary),
             atom(5, 6, LocationAtomKind::Range, StrandType::Complementary),
+            atom(1, 2, LocationAtomKind::Range, StrandType::Complementary),
         ];
         assert_eq!(parse_selected_region(ORIGIN, &all_complement), "GGTT");
 

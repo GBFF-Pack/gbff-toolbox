@@ -294,7 +294,11 @@ fn parse_location_atom<'a>(
 ///   nested *inside* a `join(...)` correctly marks only that one part as
 ///   complementary (the mixed-strand / trans-spliced case), since
 ///   `strand_type` is threaded through the recursion rather than fixed at
-///   the top.
+///   the top. The parts produced for `inner` are then reversed, because on
+///   the complementary strand they are read in the opposite order: after
+///   this, `complement(join(1..10,20..30))` is stored as `20..30, 1..10`,
+///   exactly like `join(complement(20..30),complement(1..10))`, and every
+///   location is stored in the order its parts are assembled.
 /// - `join(inner)` / `order(inner)` / `bond(inner)`: splits `inner` on
 ///   top-level commas via [`split_location`] and recurses into each part
 ///   with `location_group` set accordingly ([`LocationGroupKind::Join`] /

@@ -159,13 +159,6 @@ GBFFParser.save_header(record.header, "header.tsv", "tsv")    # header summary, 
 | `join(1..5,AL121804.2:41..610)`  | part of the location is in another record | `GBFFSequenceError` (Python API)           |
 
 ## Known limitations
-
-- A location written with `complement` around each part, such as
-  `join(complement(20..30),complement(1..10))`, is assembled in the wrong
-  order. The equivalent form `complement(join(1..10,20..30))`, which NCBI
-  uses, is handled correctly.
-- Fuzzy endpoints written in parentheses, such as `(102.110)..500`, are not
-  supported and raise `GBFFParseError`.
 - `bond(...)` locations are stored and written back as `order(...)`, and
   `one-of(...)` positions keep only one coordinate.
 - Records without an `ORIGIN` section (for example CON-division records,

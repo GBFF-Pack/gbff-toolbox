@@ -407,8 +407,8 @@ mod tests {
         let trna = Feature {
             key: "tRNA".into(),
             location: vec![
-                range(1, 10, StrandType::Complementary, LocationGroupKind::Join),
                 range(20, 30, StrandType::Complementary, LocationGroupKind::Join),
+                range(1, 10, StrandType::Complementary, LocationGroupKind::Join),
             ],
             qualifiers: vec![q("gene", Some("trnA")), q("product", Some("tRNA-Ala"))],
             strand_type: StrandType::Complementary,
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(location_to_string(&[range(1, 10, o, LocationGroupKind::Single)]), "1..10");
         assert_eq!(location_to_string(&[range(1, 10, c, LocationGroupKind::Single)]), "complement(1..10)");
         assert_eq!(
-            location_to_string(&[range(1, 10, c, LocationGroupKind::Join), range(20, 30, c, LocationGroupKind::Join)]),
+            location_to_string(&[range(20, 30, c, LocationGroupKind::Join), range(1, 10, c, LocationGroupKind::Join)]),
             "complement(join(1..10,20..30))"
         );
         assert_eq!(
