@@ -1,7 +1,7 @@
 # gbff-toolbox
 
 [![Tests](https://github.com/GBFF-Pack/gbff-toolbox/actions/workflows/tests.yml/badge.svg)](https://github.com/GBFF-Pack/gbff-toolbox/actions/workflows/tests.yml)
-[![Coverage](https://codecov.io/gh/GBFF-Pack/gbff-toolbox/graph/badge.svg)](https://codecov.io/gh/GBFF-Pack/gbff-toolbox)
+[![Coverage](https://github.com/GBFF-Pack/gbff-toolbox/raw/badges/coverage.svg)](https://github.com/GBFF-Pack/gbff-toolbox/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 [![PyPI](https://img.shields.io/pypi/v/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
 [![Python versions](https://img.shields.io/pypi/pyversions/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
@@ -49,7 +49,7 @@ with NCBI-style definition lines.
 
 ## Installation
 
-gbff-toolbox requires Python 3.8 or newer.
+gbff-toolbox requires Python 3.10 or newer.
 
 ### Option 1: prebuilt wheel from GitHub Releases
 
