@@ -4,7 +4,7 @@
 //! of [`Location`]s (the "extract feature" / "extract multiple" API).
 
 use nom::{
-    bytes::complete::{tag, take_until, take_till},
+    bytes::complete::{tag, take_till},
     combinator::{opt},
     IResult,
     Parser,
@@ -38,13 +38,16 @@ fn normalize_feature_qualifiers(feature: &mut Feature) {
 /// 1. Delegates the header (`LOCUS` through `COMMENT`) to
 ///    [`header::parse_header`].
 /// 2. Consumes the `FEATURES` line, then loops calling
-///    [`feature::parse_feature`] once per entry until it hits `ORIGIN`,
-///    `//`, or end of input, normalizing each feature's qualifiers as it
-///    goes.
+///    [`feature::parse_feature`] once per entry until it hits a line that
+///    is not indented (`ORIGIN`, `//`, `CONTIG`, `BASE COUNT`, ...) or the
+///    end of input, normalizing each feature's qualifiers as it goes.
+///    Top-level sections other than `ORIGIN` are skipped.
 /// 3. If `seq_parse` is `true` and the file has an `ORIGIN` section,
 ///    parses it via [`parse_origin`]; otherwise `origin` is left `None`
 ///    (skipping this is meaningfully faster for callers that only need the
-///    header/features, e.g. a quick metadata scan).
+///    header/features, e.g. a quick metadata scan). Records without an
+///    `ORIGIN` (e.g. CON-division records, which only have a `CONTIG`
+///    line) also get `None`.
 ///
 /// Note this only parses a *single* record: a multi-record GBFF file (one
 /// `LOCUS`...`//` block after another) needs to be split on `//` by the
@@ -69,9 +72,18 @@ pub fn parse_genbank_record(input: &str, seq_parse: bool) -> IResult<&str, Genba
 
     let mut features = Vec::new();
     loop {
-        let cursor = rest.trim_start_matches(|c: char| c.is_whitespace());
+        // Feature-table entries are always indented (keys start at column
+        // 6), so the first line that is not indented starts the next
+        // top-level section: ORIGIN, `//`, or one of the sections this
+        // parser does not model (CONTIG, BASE COUNT, WGS, TSA, TLS, ...).
+        let line = rest.trim_start_matches('\n');
+        if line.is_empty() || !line.starts_with(|c: char| c.is_whitespace()) {
+            rest = line;
+            break;
+        }
 
-        if cursor.starts_with("ORIGIN") || cursor.starts_with("//") || cursor.is_empty() {
+        let cursor = rest.trim_start_matches(|c: char| c.is_whitespace());
+        if cursor.is_empty() {
             rest = cursor;
             break;
         }
@@ -88,6 +100,21 @@ pub fn parse_genbank_record(input: &str, seq_parse: bool) -> IResult<&str, Genba
         features.push(feat);
         rest = next;
     }
+
+    // Skip top-level sections between the feature table and ORIGIN that
+    // are not modelled (BASE COUNT, CONTIG, WGS, TSA, TLS, ...). Records
+    // of the CON division have a CONTIG section instead of any sequence.
+    while !rest.is_empty()
+        && !rest.starts_with("ORIGIN")
+        && !rest.starts_with("//")
+        && !rest.starts_with("LOCUS")
+    {
+        rest = match rest.find('\n') {
+            Some(nl) => &rest[nl + 1..],
+            None => "",
+        };
+    }
+
     let mut origin: Option<String> = None;
     if seq_parse && rest.starts_with("ORIGIN") {
         let (next, seq) = parse_origin(rest)?;
@@ -120,12 +147,17 @@ fn parse_origin(input: &str) -> IResult<&str, String> {
     loop {
         let cursor = rest.trim_start_matches(|c: char| c.is_whitespace());
 
-        if cursor.starts_with("//") || cursor.is_empty() {
+        if cursor.starts_with("//") || cursor.starts_with("LOCUS") || cursor.is_empty() {
             rest = cursor;
             break;
         }
 
-        let (next, line) = take_until("\n")(cursor)?;
+        // The last sequence line may lack a trailing newline when the file
+        // has no `//` terminator.
+        let (next, line) = match cursor.find('\n') {
+            Some(nl) => (&cursor[nl..], &cursor[..nl]),
+            None => ("", cursor),
+        };
         sequence.extend(
             line.bytes()
                 .filter(|b| b.is_ascii_alphabetic())
@@ -134,7 +166,11 @@ fn parse_origin(input: &str) -> IResult<&str, String> {
         rest = next;
     }
 
-    Ok((rest, String::from_utf8(sequence).unwrap()))
+    // Only ASCII letters were kept above, so this cannot fail; fall back to
+    // a lossy conversion rather than panicking all the same.
+    let sequence = String::from_utf8(sequence)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    Ok((rest, sequence))
 }
 
 /// Reverse-complements a nucleotide sequence (reverses the string, then
@@ -156,7 +192,7 @@ fn reverse_complement(seq: &str) -> String {
             other => other,
         })
         .collect();
-    String::from_utf8(bytes).unwrap()
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 /// Extracts and assembles the sequence for a set of [`Location`]s against a
@@ -166,10 +202,15 @@ fn reverse_complement(seq: &str) -> String {
 ///
 /// For each location atom, in order:
 /// - Slices `origin` according to [`crate::enums::LocationAtomKind`]
-///   (`Range` -> `[start-1, end)`, `Single` -> one base, `Between` -> the
-///   two bases either side of the insertion point, `Within` -> the base(s)
-///   strictly between `start` and `end`). Out-of-bounds slices yield an
-///   empty string rather than panicking.
+///   (`Range` -> `[start-1, end)`, or, when `start > end`, the range
+///   crossing the origin of a circular sequence: `[start-1, len)` followed
+///   by `[0, end)`; `Single` -> one base). `Between`
+///   (`n^m`, a site between two adjacent bases) and `Within` (`n.m`, one
+///   unspecified base somewhere in the range) do not denote any concrete
+///   bases, so they contribute an empty sequence. Atoms that refer to
+///   another record (`Location::remote`) contribute nothing either, since
+///   those bases are not in `origin`. Out-of-bounds slices yield an empty
+///   string rather than panicking.
 /// - Reverse-complements that slice if the atom's own `strand_type` is
 ///   [`StrandType::Complementary`].
 ///
@@ -186,6 +227,11 @@ fn reverse_complement(seq: &str) -> String {
 /// parts are listed in *genomic* order but need to be assembled in
 /// *transcript* order, which is the reverse.
 ///
+/// Known limitation: the parsed locations do not record whether
+/// `complement` was written around the whole `join` or around each part,
+/// so the equivalent spelling `join(complement(20..30),complement(1..10))`
+/// is also reversed and is therefore assembled in the wrong order.
+///
 /// Returns an empty string if `locations` is empty.
 pub fn parse_selected_region(origin: &str, locations: &[Location]) -> String{
     if locations.is_empty() {
@@ -195,7 +241,18 @@ pub fn parse_selected_region(origin: &str, locations: &[Location]) -> String{
     let mut parts: Vec<String> = Vec::new();
 
     for loc in locations {
+        if loc.remote.is_some() {
+            continue;
+        }
         let mut seq = match loc.location_atom_kind {
+            LocationAtomKind::Range if loc.start > loc.end => {
+                // n..m with n > m: a range crossing the origin of a circular
+                // sequence (e.g. `3922..2` on a 3938 bp plasmid), i.e.
+                // [n, len] followed by [1, m].
+                let head = origin.get((loc.start.saturating_sub(1)) as usize..).unwrap_or("");
+                let tail = origin.get(..(loc.end as usize).min(origin.len())).unwrap_or("");
+                if head.is_empty() { String::new() } else { format!("{}{}", head, tail) }
+            }
             LocationAtomKind::Range => {
                 // n..m -> [n, m]
                 origin.get((loc.start.saturating_sub(1)) as usize..loc.end as usize)
@@ -207,19 +264,12 @@ pub fn parse_selected_region(origin: &str, locations: &[Location]) -> String{
                     .unwrap_or("").to_string()
             }
             LocationAtomKind::Between => {
-                // n^m -> [n, n+1]
-                origin.get((loc.start.saturating_sub(1)) as usize..(loc.start + 1) as usize)
-                    .unwrap_or("").to_string()
+                // n^m -> a site between two bases, not a base: no sequence
+                String::new()
             }
             LocationAtomKind::Within => {
-                // n.m -> (n,m)
-                if loc.start < loc.end.saturating_sub(1) {
-                    origin.get(loc.start as usize..(loc.end - 1) as usize)
-                        .unwrap_or("").to_string()
-                }
-                else{
-                    "".to_string()
-                }
+                // n.m -> one unknown base somewhere in [n, m]: no sequence
+                String::new()
             }
         };
         if loc.strand_type == StrandType::Complementary {
@@ -227,12 +277,152 @@ pub fn parse_selected_region(origin: &str, locations: &[Location]) -> String{
         }
         parts.push(seq);
     }
-
-    let all_complementary = locations.len() > 1 &&
-        locations.iter().all(|l| l.strand_type == StrandType::Complementary);
-
-    if all_complementary {
-        parts.reverse();
-    }
+    
     parts.concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enums::{LocationGroupKind, StrandQual};
+
+    fn atom(start: u64, end: u64, kind: LocationAtomKind, strand: StrandType) -> Location {
+        Location {
+            start,
+            end,
+            location_atom_kind: kind,
+            location_group_kind: LocationGroupKind::Join,
+            strand_type: strand,
+            strand_qual: StrandQual::Complete,
+            remote: None,
+        }
+    }
+
+    const ORIGIN: &str = "AAAACCCCGGGGTTTT";
+
+    #[test]
+    fn extracts_ranges_and_single_bases() {
+        let range = [atom(5, 8, LocationAtomKind::Range, StrandType::Original)];
+        assert_eq!(parse_selected_region(ORIGIN, &range), "CCCC");
+        let single = [atom(9, 9, LocationAtomKind::Single, StrandType::Original)];
+        assert_eq!(parse_selected_region(ORIGIN, &single), "G");
+        assert_eq!(parse_selected_region(ORIGIN, &[]), "");
+        let out_of_bounds = [atom(10, 99, LocationAtomKind::Range, StrandType::Original)];
+        assert_eq!(parse_selected_region(ORIGIN, &out_of_bounds), "");
+    }
+
+    #[test]
+    fn between_and_within_have_no_sequence() {
+        let between = [atom(4, 5, LocationAtomKind::Between, StrandType::Original)];
+        assert_eq!(parse_selected_region(ORIGIN, &between), "");
+        let within = [atom(2, 9, LocationAtomKind::Within, StrandType::Original)];
+        assert_eq!(parse_selected_region(ORIGIN, &within), "");
+        let within_complement = [atom(2, 9, LocationAtomKind::Within, StrandType::Complementary)];
+        assert_eq!(parse_selected_region(ORIGIN, &within_complement), "");
+        let joined = [
+            atom(1, 2, LocationAtomKind::Range, StrandType::Original),
+            atom(5, 6, LocationAtomKind::Between, StrandType::Original),
+            atom(9, 10, LocationAtomKind::Range, StrandType::Original),
+        ];
+        assert_eq!(parse_selected_region(ORIGIN, &joined), "AAGG");
+    }
+
+    #[test]
+    fn strands_and_join_order() {
+        let complement = [atom(1, 4, LocationAtomKind::Range, StrandType::Complementary)];
+        assert_eq!(parse_selected_region(ORIGIN, &complement), "TTTT");
+
+        // complement(join(1..2,5..6)) = revcomp(AA + CC) = GGTT
+        let all_complement = [
+            atom(1, 2, LocationAtomKind::Range, StrandType::Complementary),
+            atom(5, 6, LocationAtomKind::Range, StrandType::Complementary),
+        ];
+        assert_eq!(parse_selected_region(ORIGIN, &all_complement), "GGTT");
+
+        // join(complement(1..2),9..10) = revcomp(AA) + GG (trans-spliced)
+        let mixed = [
+            atom(1, 2, LocationAtomKind::Range, StrandType::Complementary),
+            atom(9, 10, LocationAtomKind::Range, StrandType::Original),
+        ];
+        assert_eq!(parse_selected_region(ORIGIN, &mixed), "TTGG");
+    }
+
+    #[test]
+    fn origin_spanning_range() {
+        let wrap = [atom(15, 2, LocationAtomKind::Range, StrandType::Original)];
+        assert_eq!(parse_selected_region(ORIGIN, &wrap), "TTAA");
+        let wrap_out_of_bounds = [atom(99, 2, LocationAtomKind::Range, StrandType::Original)];
+        assert_eq!(parse_selected_region(ORIGIN, &wrap_out_of_bounds), "");
+    }
+
+    #[test]
+    fn remote_atoms_are_skipped() {
+        let mut remote = atom(1, 4, LocationAtomKind::Range, StrandType::Original);
+        remote.remote = Some("AB000001.1".into());
+        let parts = [atom(5, 6, LocationAtomKind::Range, StrandType::Original), remote];
+        assert_eq!(parse_selected_region(ORIGIN, &parts), "CC");
+    }
+
+    #[test]
+    fn reverse_complement_keeps_unknown_symbols() {
+        assert_eq!(reverse_complement("ACGTN"), "NACGT");
+    }
+
+    #[test]
+    fn origin_variants() {
+        let (rest, seq) = parse_origin("ORIGIN      \n        1 acgt acgt\n       9 nn\n//\n").unwrap();
+        assert_eq!(seq, "ACGTACGTNN");
+        assert!(rest.starts_with("//"));
+        let (rest, seq) = parse_origin("ORIGIN\n        1 acgt").unwrap();
+        assert_eq!((rest, seq.as_str()), ("", "ACGT"));
+        let (rest, _) = parse_origin("ORIGIN\n        1 acgt\nLOCUS       NEXT").unwrap();
+        assert!(rest.starts_with("LOCUS"));
+    }
+
+    fn record(body: &str) -> String {
+        format!(
+            "LOCUS       T 16 bp DNA linear BCT 01-JAN-2000\nDEFINITION  t.\nACCESSION   T\nVERSION     T.1\nKEYWORDS    .\nSOURCE      s\n  ORGANISM  s\n            Bacteria.\n{}",
+            body
+        )
+    }
+
+    #[test]
+    fn skips_unmodelled_sections_before_origin() {
+        let text = record("FEATURES             Location/Qualifiers\n     source          1..16\n\nBASE COUNT        4 a      4 c      4 g      4 t\nCONTIG      join(X1.1:1..16)\nORIGIN\n        1 aaaaccccgg ggtttt\n//\n");
+        let (_, rec) = parse_genbank_record(&text, true).unwrap();
+        assert_eq!(rec.features.len(), 1);
+        assert_eq!(rec.origin.as_deref(), Some(ORIGIN));
+
+        let (_, no_seq) = parse_genbank_record(&text, false).unwrap();
+        assert_eq!(no_seq.origin, None);
+
+        let contig_only = record("FEATURES             Location/Qualifiers\n     source          1..16\nCONTIG      join(X1.1:1..16)\n//\n");
+        let (rest, rec) = parse_genbank_record(&contig_only, true).unwrap();
+        assert_eq!(rec.origin, None);
+        assert!(rest.starts_with("//"));
+    }
+
+    #[test]
+    fn translation_whitespace_is_removed() {
+        let text = record("FEATURES             Location/Qualifiers\n     CDS             1..9\n                     /translation=\"MKV\n                     LLA\"\nORIGIN\n        1 aaaa\n//\n");
+        let (_, rec) = parse_genbank_record(&text, true).unwrap();
+        assert_eq!(rec.features[0].qualifiers[0].value.as_deref(), Some("MKVLLA"));
+    }
+
+    #[test]
+    fn empty_feature_table() {
+        let text = record("FEATURES             Location/Qualifiers\n//\n");
+        let (_, rec) = parse_genbank_record(&text, true).unwrap();
+        assert!(rec.features.is_empty());
+        let eof = record("FEATURES             Location/Qualifiers\n");
+        assert!(parse_genbank_record(&eof, true).unwrap().1.features.is_empty());
+        let blank_tail = record("FEATURES             Location/Qualifiers\n     source          1..16\n   \n");
+        assert_eq!(parse_genbank_record(&blank_tail, true).unwrap().1.features.len(), 1);
+    }
+
+    #[test]
+    fn missing_features_section_is_an_error() {
+        let text = record("ORIGIN\n        1 aaaa\n//\n");
+        assert!(parse_genbank_record(&text, true).is_err());
+    }
 }
