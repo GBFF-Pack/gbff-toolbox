@@ -11,7 +11,7 @@
 //! All fields are exposed read-only to Python via `#[pyo3(get)]`.
 
 use pyo3::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use crate::enums;
 
 /// The parsed `LOCUS` line: name, sequence length, molecule type, topology,
@@ -194,6 +194,14 @@ pub struct Location{
     /// Whether this atom's endpoints were marked partial (`<`/`>`) in the source.
     #[pyo3(get)]
     pub strand_qual: enums::StrandQual,
+    /// For an atom that refers to *another* record (`AL121804.2:41..610`
+    /// inside a multi-entry `join(...)`), that record's accession.version;
+    /// `None` for ordinary atoms. Such atoms have no bases in this record's
+    /// `origin`, so sequence extraction skips them. Omitted from JSON when
+    /// `None`.
+    #[pyo3(get)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 /// A fully parsed GenBank record: header, feature table, and (optionally)
