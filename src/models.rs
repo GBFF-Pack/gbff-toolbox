@@ -41,7 +41,6 @@ pub struct Locus {
     #[pyo3(get)]
     pub date: String,
 }
-
 /// The parsed `SOURCE`/`ORGANISM` block.
 #[derive(Debug, Serialize, Clone, PartialEq)]
 #[pyclass]

@@ -173,23 +173,19 @@ fn parse_origin(input: &str) -> IResult<&str, String> {
     Ok((rest, sequence))
 }
 
-/// Reverse-complements a nucleotide sequence (reverses the string, then
-/// swaps A<->T and G<->C).
-///
-/// Any character outside `A`/`T`/`G`/`C` (e.g. an ambiguity code like `N`,
-/// or lowercase input) is passed through unchanged rather than complemented
-/// -- so mixed-case or IUPAC-ambiguous input will not be fully complemented,
-/// only reversed.
+/// Reverse-complements a nucleotide sequence: reverses the string and
+/// complements every base, including IUPAC ambiguity codes
+/// (R<->Y, K<->M, B<->V, D<->H; S, W and N map to themselves).
+/// Any other character is passed through unchanged.
 fn reverse_complement(seq: &str) -> String {
     let bytes: Vec<u8> = seq
         .bytes()
         .rev()
         .map(|b| match b {
-            b'A' => b'T',
-            b'T' => b'A',
-            b'G' => b'C',
-            b'C' => b'G',
-            other => other,
+            b'A' => b'T', b'T' => b'A', b'G' => b'C', b'C' => b'G',
+            b'R' => b'Y', b'Y' => b'R', b'K' => b'M', b'M' => b'K',
+            b'B' => b'V', b'V' => b'B', b'D' => b'H', b'H' => b'D',
+            other => other, // S, W, N and anything else
         })
         .collect();
     String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
@@ -364,9 +360,10 @@ mod tests {
         assert_eq!(parse_selected_region(ORIGIN, &parts), "CC");
     }
 
-    #[test]
-    fn reverse_complement_keeps_unknown_symbols() {
+  #[test]
+    fn reverse_complement_handles_iupac_codes() {
         assert_eq!(reverse_complement("ACGTN"), "NACGT");
+        assert_eq!(reverse_complement("RYKMBVDHSW"), "WSDHBVKMRY");
     }
 
     #[test]
