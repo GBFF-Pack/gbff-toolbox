@@ -548,11 +548,11 @@ fn classify_strand(locations: &[Location]) -> StrandType {
 /// the next line isn't indented anymore (`ORIGIN`, `CONTIG`, `//`, ...) or
 /// the input ends. Leading whitespace/indentation before the key is
 /// trimmed; the key is read as the first whitespace-delimited token, the
-/// location via [`parse_location_from_line`], and then qualifiers are
-/// read one by one via [`parse_qualifier`] for as long as the remaining
+/// location via `parse_location_from_line`, and then qualifiers are
+/// read one by one via `parse_qualifier` for as long as the remaining
 /// input (after trimming) starts with `/`. The feature's overall
 /// [`crate::models::Feature::strand_type`] is derived from the parsed
-/// locations via [`classify_strand`].
+/// locations via `classify_strand`.
 pub fn parse_feature(input: &str) -> IResult<&str, Feature> {
     let input = input.trim_start_matches(|c: char| c.is_whitespace());
     let (input, key) = take_while1(|c: char| !c.is_whitespace())(input)?;
