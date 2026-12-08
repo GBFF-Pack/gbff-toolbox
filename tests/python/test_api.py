@@ -158,7 +158,7 @@ def test_file_errors(tmp_path):
 def test_parse_record_file_reads_once_and_writes(tmp_path):
     path = tmp_path / "rec.gb"
     path.write_text(MINIMAL, encoding="utf-8")
-    record = GBFFParser.parse_record_file(path, seq_parse=True)  # write=True by default
+    record = GBFFParser.parse_record_file(path, seq_parse=True, write=True)
     assert record.origin == "AAAACCCCGGGGTTTT"
     written = json.loads((tmp_path / "rec.json").read_text(encoding="utf-8"))
     assert written["header"]["locus"]["name"] == "TEST1"

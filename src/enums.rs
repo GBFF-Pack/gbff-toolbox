@@ -72,7 +72,8 @@ pub enum LocationAtomKind {
     #[pyo3(name = "single")]
     Single,     // n
     /// A site *between* two adjacent bases, `n^m` (used for things like
-    /// insertion points; `start`/`end` are stored as `n`/`n+1`).
+    /// insertion points; `start`/`end` are stored as written, `n` and `m`,
+    /// normally `m = n + 1`).
     #[pyo3(name = "between")]
     Between,    // n^m
     /// A single base known to lie somewhere within a range, `n.m`.

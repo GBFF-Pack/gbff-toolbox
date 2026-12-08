@@ -5,7 +5,6 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 [![PyPI](https://img.shields.io/pypi/v/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
 [![Python versions](https://img.shields.io/pypi/pyversions/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
-[![crates.io](https://img.shields.io/crates/v/gbff-toolbox.svg)](https://crates.io/crates/gbff-toolbox)
 
 A fast parser for GenBank Flat Files (`.gb`, `.gbk`, `.gbff`) with a Rust core
 and a Python API. It reads the header, the feature table and the sequence of
@@ -99,9 +98,12 @@ for index, feature in enumerate(record.features):
         print(GBFFParser.feature_sequence(record, index, protein=True))  # /translation
 ```
 
-`parse_record_file` writes the parsed record as JSON next to the input file
-unless `write=False` is given. `seq_parse=False` skips the `ORIGIN` section,
-which is faster when only annotations are needed.
+`parse_record_file` skips the `ORIGIN` section by default
+(`seq_parse=False`), which is faster when only annotations are needed; pass
+`seq_parse=True` to extract sequences. With `write=True` it also saves the
+parsed record as JSON next to the input file. The other parsing functions
+(`parse_record_string`, `parse_records_file`, `parse_records_string`) read
+the sequence by default (`seq_parse=True`).
 
 ### FASTA output with NCBI-style headers
 
@@ -245,9 +247,6 @@ Python wrapper is collected by `scripts/coverage.sh`, which needs
 (`rustup component add llvm-tools-preview` and
 `cargo install cargo-llvm-cov`).
 
-Benchmarks against Biopython, BioPerl and Bioconductor `genbankr` are in
-[`benchmarks/`](benchmarks/).
-
 ### Project layout
 
 ```text
@@ -265,6 +264,7 @@ src/
 python/gbff_toolbox/
   parser.py          GBFFParser, the Python API
   exceptions.py      exception classes
+  _internal.pyi      type stubs for the Rust extension
 tests/
   *.rs               Rust integration tests
   python/            Python tests

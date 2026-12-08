@@ -214,10 +214,11 @@ fn save_record(py: Python<'_>, record: PyRef<'_, models::GenbankRecord>, path: S
 /// This is what backs the "extract feature" and "extract multiple
 /// features" API endpoints: `locations` is typically a single feature's
 /// `Feature.location` list, and `origin` the record's full sequence.
-/// Returns an empty string (rather than raising) if `locations` is empty
-/// or a location falls outside `origin`'s bounds. `Between` (`n^m`) and
-/// `Within` (`n.m`) atoms and atoms pointing into another record
-/// contribute no bases.
+/// Never raises: returns an empty string if `locations` is empty, and a
+/// part that falls outside `origin`'s bounds contributes no bases (the
+/// other parts are still assembled). `Between` (`n^m`) and `Within`
+/// (`n.m`) atoms and atoms pointing into another record contribute no
+/// bases either.
 #[pyfunction]
 fn parse_selected_feature_region(origin: &str, locations: Vec<PyRef<'_, models::Location>>) -> String {
     let owned: Vec<models::Location> = locations.iter().map(|l| (**l).clone()).collect();

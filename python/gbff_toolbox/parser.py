@@ -44,7 +44,7 @@ class GBFFParser:
 
     @staticmethod
     def parse_header_file(file_path: PathLike) -> _internal.Header:
-        """Parses only the top half (metadata) of the GenBank file."""
+        """Parses only the header (``LOCUS`` through ``COMMENT``) of the first record in the file."""
         path = Path(file_path)
         content = _read_text(path)
         try:
@@ -66,12 +66,14 @@ class GBFFParser:
     def parse_record_file(
         file_path: PathLike,
         seq_parse: bool = False,
-        write: bool = True,
+        write: bool = False,
         save_format: str = "json",
     ) -> _internal.GenbankRecord:
-        """Parses the entire GenBank file, including Features and (optionally) the DNA Origin.
+        """Parses the first record of a GenBank file: header, features and, with
+        ``seq_parse=True``, the ``ORIGIN`` sequence (skipped by default).
 
-        With ``write=True`` the parsed record is also saved next to the input
+        Use :meth:`parse_records_file` for files with several records. With
+        ``write=True`` the parsed record is also saved next to the input
         file, with the extension replaced by ``save_format``.
 
         Raises:

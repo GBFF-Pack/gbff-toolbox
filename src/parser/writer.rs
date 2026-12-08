@@ -56,10 +56,10 @@ pub fn save_header_tsv(header: &Header, path: &str) -> Result<(), String> {
 /// Writes a whole [`GenbankRecord`] (header, features, and sequence) to
 /// `path` as compact (non-pretty) JSON.
 ///
-/// Used both by `save_record` (the public API) and internally by callers
-/// that round-trip a record through JSON on every parse, so this is on a
-/// hot path -- hence the larger (256 KiB) `BufWriter` and the explicit
-/// `to_writer` (not `to_writer_pretty`).
+/// Used by `save_record` (and so by `GBFFParser.parse_record_file` with
+/// `write=True`). Whole records with their sequence can be large, hence the
+/// larger (256 KiB) `BufWriter` and the explicit `to_writer` (not
+/// `to_writer_pretty`).
 pub fn save_genbank_record_json(record: &GenbankRecord, path: &str) -> Result<(), String> {
     let file =  File::create(path).map_err(|e| e.to_string())?;
     let mut writer = BufWriter::with_capacity(256 * 1024, file);
@@ -138,7 +138,7 @@ fn atom_to_string(loc: &Location) -> String {
 /// The parsed form does not remember the exact original spelling, so the
 /// result uses NCBI's spelling: a multi-part location whose parts are all
 /// on the complementary strand is written `complement(join(...))` with the
-/// parts in stored order, and a mixed-strand one as `join(...)` with each
+/// parts in genomic order (the reverse of the stored assembly order), and a mixed-strand one as `join(...)` with each
 /// complementary part wrapped individually. `bond(...)` locations are
 /// stored as `order(...)` and written back as such. Returns an empty string
 /// for an empty list.

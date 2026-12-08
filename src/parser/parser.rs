@@ -43,16 +43,15 @@ fn normalize_feature_qualifiers(feature: &mut Feature) {
 ///    end of input, normalizing each feature's qualifiers as it goes.
 ///    Top-level sections other than `ORIGIN` are skipped.
 /// 3. If `seq_parse` is `true` and the file has an `ORIGIN` section,
-///    parses it via [`parse_origin`]; otherwise `origin` is left `None`
+///    parses it via `parse_origin`; otherwise `origin` is left `None`
 ///    (skipping this is meaningfully faster for callers that only need the
 ///    header/features, e.g. a quick metadata scan). Records without an
 ///    `ORIGIN` (e.g. CON-division records, which only have a `CONTIG`
 ///    line) also get `None`.
 ///
-/// Note this only parses a *single* record: a multi-record GBFF file (one
-/// `LOCUS`...`//` block after another) needs to be split on `//` by the
-/// caller first and each chunk parsed separately -- there's no looping over
-/// records here.
+/// Note this only parses a *single* record and returns the input that
+/// follows it; [`crate::api::parse_records`] calls it repeatedly to read a
+/// multi-record file (one `LOCUS`...`//` block after another).
 ///
 /// # Errors
 /// Returns a `nom` parse error if the header or any feature fails to parse,
@@ -173,23 +172,19 @@ fn parse_origin(input: &str) -> IResult<&str, String> {
     Ok((rest, sequence))
 }
 
-/// Reverse-complements a nucleotide sequence (reverses the string, then
-/// swaps A<->T and G<->C).
-///
-/// Any character outside `A`/`T`/`G`/`C` (e.g. an ambiguity code like `N`,
-/// or lowercase input) is passed through unchanged rather than complemented
-/// -- so mixed-case or IUPAC-ambiguous input will not be fully complemented,
-/// only reversed.
+/// Reverse-complements a nucleotide sequence: reverses the string and
+/// complements every base, including IUPAC ambiguity codes
+/// (R<->Y, K<->M, B<->V, D<->H; S, W and N map to themselves).
+/// Any other character is passed through unchanged.
 fn reverse_complement(seq: &str) -> String {
     let bytes: Vec<u8> = seq
         .bytes()
         .rev()
         .map(|b| match b {
-            b'A' => b'T',
-            b'T' => b'A',
-            b'G' => b'C',
-            b'C' => b'G',
-            other => other,
+            b'A' => b'T', b'T' => b'A', b'G' => b'C', b'C' => b'G',
+            b'R' => b'Y', b'Y' => b'R', b'K' => b'M', b'M' => b'K',
+            b'B' => b'V', b'V' => b'B', b'D' => b'H', b'H' => b'D',
+            other => other, // S, W, N and anything else
         })
         .collect();
     String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
@@ -214,23 +209,15 @@ fn reverse_complement(seq: &str) -> String {
 /// - Reverse-complements that slice if the atom's own `strand_type` is
 ///   [`StrandType::Complementary`].
 ///
-/// The per-atom results are then concatenated in `locations` order -- which
-/// is the order they appeared inside `join(...)`, and thus the correct
-/// assembly order for split/trans-spliced features (see `rps12`-style
-/// genes, where `join(complement(a..b), c..d)` means "reverse-complement
-/// the first exon, then append the second exon", not "reverse-complement
-/// the whole assembled thing").
-///
-/// One exception: if *every* atom in a multi-part location is complementary
-/// (a plain `complement(join(...))`, as opposed to a mixed-strand join),
-/// the parts are reversed before concatenating -- because in that case the
-/// parts are listed in *genomic* order but need to be assembled in
-/// *transcript* order, which is the reverse.
-///
-/// Known limitation: the parsed locations do not record whether
-/// `complement` was written around the whole `join` or around each part,
-/// so the equivalent spelling `join(complement(20..30),complement(1..10))`
-/// is also reversed and is therefore assembled in the wrong order.
+/// The per-atom results are then concatenated in `locations` order. The
+/// parser already stores every location in assembly order (see
+/// `crate::parser::feature::parse_location_expression`): parts of a
+/// `join(...)` in the order written, and the parts inside a
+/// `complement(...)` reversed. So `complement(join(1..10,20..30))` and the
+/// equivalent `join(complement(20..30),complement(1..10))` are both stored
+/// as `20..30, 1..10` and give the same sequence, and a mixed-strand
+/// (trans-spliced, `rps12`-style) `join(complement(a..b),c..d)` gives
+/// "reverse complement of the first exon, then the second exon".
 ///
 /// Returns an empty string if `locations` is empty.
 pub fn parse_selected_region(origin: &str, locations: &[Location]) -> String{
@@ -364,9 +351,10 @@ mod tests {
         assert_eq!(parse_selected_region(ORIGIN, &parts), "CC");
     }
 
-    #[test]
-    fn reverse_complement_keeps_unknown_symbols() {
+  #[test]
+    fn reverse_complement_handles_iupac_codes() {
         assert_eq!(reverse_complement("ACGTN"), "NACGT");
+        assert_eq!(reverse_complement("RYKMBVDHSW"), "WSDHBVKMRY");
     }
 
     #[test]

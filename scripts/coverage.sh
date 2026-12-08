@@ -23,7 +23,7 @@ if [ -z "${VIRTUAL_ENV:-}" ]; then
 fi
 
 # Instrument every Rust build that follows (cargo test and maturin alike).
-source <(cargo llvm-cov show-env --export-prefix)
+eval "$(cargo llvm-cov show-env --sh)"
 cargo llvm-cov clean --workspace
 
 cargo test --no-default-features --all-targets

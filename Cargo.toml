@@ -3,6 +3,7 @@ name = "gbff-toolbox"
 version = "0.1.0"
 edition = "2021"
 description = "Fast GenBank Flat File (GBFF) parser in Rust with Python bindings"
+authors = ["Jakub Gruszka"]
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/GBFF-Pack/gbff-toolbox"
@@ -10,16 +11,11 @@ keywords = ["genbank", "bioinformatics", "parser", "gbff", "ncbi"]
 categories = ["science", "parser-implementations"]
 exclude = ["/benchmarks", "/benchmark_outputs", "/.github", "/.idea", "*.whl"]
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [lib]
 name = "gbff_toolbox"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# `extension-module` stops PyO3 from linking libpython, which is what a
-# Python extension (and the native Rust benchmark) needs. Test binaries, on
-# the other hand, have to link it on some platforms (macOS), so run the
-# tests with `cargo test --no-default-features`.
 default = ["extension-module"]
 extension-module = ["pyo3/extension-module"]
 
@@ -32,7 +28,3 @@ serde_json = "1.0.149"
 [profile.release]
 lto = true
 codegen-units = 1
-# Note: `panic = "abort"` is intentionally not set. With unwinding, a bug
-# that panics inside the parser is turned into a Python exception (see
-# `guarded` in src/lib.rs) instead of killing the whole interpreter --
-# e.g. the web backend process.
