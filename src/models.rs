@@ -150,8 +150,11 @@ pub struct Feature{
     pub key: String,
     /// The feature's location, as one or more atoms. A simple location
     /// (`123..456`) is a single-element vec; a `join(...)`/`order(...)`
-    /// location has one element per part, in file order, all sharing the
-    /// same [`enums::LocationGroupKind`].
+    /// location has one element per part, all sharing the same
+    /// [`enums::LocationGroupKind`]. Parts are stored in assembly order:
+    /// the order written, except that the parts inside a `complement(...)`
+    /// are reversed (`complement(join(1..10,20..30))` is stored as
+    /// `20..30, 1..10`).
     #[pyo3(get)]
     pub location: Vec<Location>,
     /// All `/key=value` qualifiers attached to this feature, in file order.
