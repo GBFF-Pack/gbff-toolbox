@@ -45,16 +45,16 @@ pub enum StrandType {
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[pyclass(eq, eq_int)]
 pub enum StrandQual{
-    /// Neither endpoint is marked partial (no `<` or `>`).
+    /// Neither coordinate is marked partial (no `<` or `>`).
     #[pyo3(name = "complete")]
     Complete,
-    /// The 5' (start) endpoint is partial, e.g. `<123..456`.
-    #[pyo3(name = "partial5")]
-    Partial5,
-    /// The 3' (end) endpoint is partial, e.g. `123..>456`.
-    #[pyo3(name = "partial3")]
-    Partial3,
-    /// Both endpoints are partial, e.g. `<123..>456`.
+    /// The lower coordinate is partial (`<`), e.g. `<123..456`.
+    #[pyo3(name = "partial_start")]
+    PartialStart,
+    /// The upper coordinate is partial (`>`), e.g. `123..>456`
+    #[pyo3(name = "partial_end")]
+    PartialEnd,
+    /// Both coordinates are partial, e.g. `<123..>456`.
     #[pyo3(name = "partial")]
     Partial
 }

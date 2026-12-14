@@ -113,8 +113,8 @@ pub enum FastaSequenceKind {
 /// Renders one location atom in INSDC notation (`<1..>200`, `5`, `5^6`,
 /// `5.9`, prefixed with `ACCESSION:` for atoms in another record).
 fn atom_to_string(loc: &Location) -> String {
-    let left = matches!(loc.strand_qual, StrandQual::Partial5 | StrandQual::Partial);
-    let right = matches!(loc.strand_qual, StrandQual::Partial3 | StrandQual::Partial);
+    let left = matches!(loc.strand_qual, StrandQual::PartialStart | StrandQual::Partial);
+    let right = matches!(loc.strand_qual, StrandQual::PartialEnd | StrandQual::Partial);
     let start = format!("{}{}", if left { "<" } else { "" }, loc.start);
     let end = format!("{}{}", if right { ">" } else { "" }, loc.end);
     let body = match loc.location_atom_kind {
@@ -293,14 +293,21 @@ pub fn ncbi_fasta_header(
     if has_flag(feature, "pseudo") || has_flag(feature, "pseudogene") {
         push("pseudo", "true");
     }
-    let partial5 = feature
-        .location
-        .iter()
-        .any(|l| matches!(l.strand_qual, StrandQual::Partial5 | StrandQual::Partial));
-    let partial3 = feature
-        .location
-        .iter()
-        .any(|l| matches!(l.strand_qual, StrandQual::Partial3 | StrandQual::Partial));
+    // `<` / `>` mark the lower / upper coordinate of a part. On the
+    // complementary strand the lower coordinate is the 3' end of the
+    // feature, so the flags are swapped to report biological 5'/3' ends.
+    let (mut partial5, mut partial3) = (false, false);
+    for l in &feature.location {
+        let lower = matches!(l.strand_qual, StrandQual::PartialStart | StrandQual::Partial);
+        let upper = matches!(l.strand_qual, StrandQual::PartialEnd | StrandQual::Partial);
+        let (five, three) = if l.strand_type == StrandType::Complementary {
+            (upper, lower)
+        } else {
+            (lower, upper)
+        };
+        partial5 |= five;
+        partial3 |= three;
+    }
     match (partial5, partial3) {
         (true, true) => push("partial", "5',3'"),
         (true, false) => push("partial", "5'"),
@@ -392,7 +399,7 @@ mod tests {
         };
         let cds = Feature {
             key: "CDS".into(),
-            location: vec![loc(87, 1109, LocationAtomKind::Range, LocationGroupKind::Single, StrandType::Original, StrandQual::Partial5)],
+            location: vec![loc(87, 1109, LocationAtomKind::Range, LocationGroupKind::Single, StrandType::Original, StrandQual::PartialStart)],
             qualifiers: vec![
                 q("locus_tag", Some("YP_pPCP01")),
                 q("codon_start", Some("2")),
@@ -441,7 +448,7 @@ mod tests {
         assert_eq!(location_to_string(&[loc(1, 206, LocationAtomKind::Range, LocationGroupKind::Single, o, StrandQual::Partial)]), "<1..>206");
         assert_eq!(location_to_string(&[loc(5, 6, LocationAtomKind::Between, LocationGroupKind::Single, o, StrandQual::Complete)]), "5^6");
         assert_eq!(location_to_string(&[loc(5, 9, LocationAtomKind::Within, LocationGroupKind::Single, o, StrandQual::Complete)]), "5.9");
-        assert_eq!(location_to_string(&[loc(7, 7, LocationAtomKind::Single, LocationGroupKind::Single, o, StrandQual::Partial3)]), ">7");
+        assert_eq!(location_to_string(&[loc(7, 7, LocationAtomKind::Single, LocationGroupKind::Single, o, StrandQual::PartialEnd)]), ">7");
         let mut remote = range(41, 610, o, LocationGroupKind::Join);
         remote.remote = Some("AL121804.2".into());
         assert_eq!(location_to_string(&[range(1, 5, o, LocationGroupKind::Join), remote]), "join(1..5,AL121804.2:41..610)");
@@ -476,12 +483,22 @@ mod tests {
         rec.header.locus.name = "LOCUSNAME".into();
         assert_eq!(record_seq_id(&rec), "LOCUSNAME");
         rec.features[1].qualifiers.push(q("locus_tag", Some("TAG1")));
-        rec.features[1].location[0].strand_qual = StrandQual::Partial3;
+        rec.features[1].location[0].strand_qual = StrandQual::PartialEnd;
         let line = ncbi_fasta_header(&rec, 1, FastaSequenceKind::Nucleotide).unwrap();
         assert!(line.starts_with(">lcl|LOCUSNAME_trna_TAG1_1 "));
-        assert!(line.contains("[partial=3']"));
-        rec.features[1].location[1].strand_qual = StrandQual::Partial5;
+        assert!(line.contains("[partial=5']"));
+        rec.features[1].location[1].strand_qual = StrandQual::PartialStart;
         assert!(ncbi_fasta_header(&rec, 1, FastaSequenceKind::Nucleotide).unwrap().contains("[partial=5',3']"));
+    }
+
+    #[test]
+    fn partial_flags_follow_the_strand() {
+        let mut rec = record();
+        let f = &mut rec.features[1];
+        f.location.truncate(1);                       // complement(1..10)
+        f.location[0].strand_qual = StrandQual::PartialStart;   // complement(<1..10)
+        let line = ncbi_fasta_header(&rec, 1, FastaSequenceKind::Nucleotide).unwrap();
+        assert!(line.contains("[partial=3']"));
     }
 
     #[test]

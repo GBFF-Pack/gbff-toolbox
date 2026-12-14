@@ -206,8 +206,8 @@ fn parse_location_atom<'a>(
 
     let strand_qual = match (has_left, has_right) {
         (true, true) => StrandQual::Partial,
-        (true, false) => StrandQual::Partial5,
-        (false, true) => StrandQual::Partial3,
+        (true, false) => StrandQual::PartialStart,
+        (false, true) => StrandQual::PartialEnd,
         _ => StrandQual::Complete,
     };
 
@@ -609,8 +609,8 @@ mod tests {
         assert_eq!((range[0].start, range[0].end), (1, 206));
         assert_eq!(range[0].location_atom_kind, LocationAtomKind::Range);
         assert_eq!(range[0].strand_qual, StrandQual::Partial);
-        assert_eq!(locations("<5..9\n")[0].strand_qual, StrandQual::Partial5);
-        assert_eq!(locations("5..>9\n")[0].strand_qual, StrandQual::Partial3);
+        assert_eq!(locations("<5..9\n")[0].strand_qual, StrandQual::PartialStart);
+        assert_eq!(locations("5..>9\n")[0].strand_qual, StrandQual::PartialEnd);
 
         let single = locations("42\n");
         assert_eq!((single[0].start, single[0].end, single[0].location_atom_kind.clone()), (42, 42, LocationAtomKind::Single));

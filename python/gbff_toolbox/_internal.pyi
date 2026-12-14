@@ -8,8 +8,8 @@ class StrandType:
 
 class StrandQual:
     complete: "StrandQual"
-    partial5: "StrandQual"
-    partial3: "StrandQual"
+    partial_start: "StrandQual"
+    partial_end: "StrandQual"
     partial: "StrandQual"
 
 
