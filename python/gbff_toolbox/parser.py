@@ -170,6 +170,15 @@ class GBFFParser:
                 + ", ".join(remote)
                 + "); its sequence cannot be extracted from this record alone"
             )
+
+        too_far = [f"{loc.start}..{loc.end}" for loc in locations
+                   if max(loc.start, loc.end) > len(origin)]
+
+        if too_far:
+            raise GBFFSequenceError(
+                f"location parts beyond the sequence of {len(origin)} bp: {', '.join(too_far)}"
+            )
+
         return _internal.parse_selected_feature_region(origin, locations)
 
     @staticmethod

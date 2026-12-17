@@ -239,3 +239,15 @@ def test_remote_location_attribute():
     remote = [loc.remote for loc in record.features[5].location]
     assert remote == [None, "ZZ999.1"]
     assert GBFFParser.location_to_string(record.features[5].location) == "join(1..2,ZZ999.1:1..5)"
+
+def test_feature_beyond_sequence_raises():
+    rec = GBFFParser.parse_record_string(
+        "LOCUS       T1                        20 bp    DNA     linear   BCT 01-JAN-2000\n"
+        "FEATURES             Location/Qualifiers\n"
+        "     gene            5..30\n"
+        "ORIGIN\n"
+        "        1 acgtacgtac acgtacgtac\n"
+        "//\n"
+    )
+    with pytest.raises(GBFFSequenceError, match="beyond the sequence of 20 bp: 5..30"):
+        GBFFParser.feature_sequence(rec, 0)

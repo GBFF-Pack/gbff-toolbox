@@ -195,6 +195,11 @@ fn reverse_complement(seq: &str) -> String {
 /// (`parse_selected_feature_region` in `lib.rs`, used by both single- and
 /// multi-feature extraction callers).
 ///
+///
+/// Remote parts are skipped, and parts beyond the sequence yield an empty or
+/// truncated fragment without an error; call [`region_issues`] first to detect
+/// these cases.
+///
 /// For each location atom, in order:
 /// - Slices `origin` according to [`crate::enums::LocationAtomKind`]
 ///   (`Range` -> `[start-1, end)`, or, when `start > end`, the range
@@ -266,6 +271,37 @@ pub fn parse_selected_region(origin: &str, locations: &[Location]) -> String{
     }
     
     parts.concat()
+}
+
+/// Enum used to warn about incomplete or empty sequence for location.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegionIssue {
+    /// The part lies in another record (accession), so it is skipped.
+    Remote(String),
+    /// A coordinate lies beyond the end of the sequence.
+    OutOfBounds { start: u64, end: u64 },
+    /// `n^m` or `n.m`: the part denotes no concrete bases.
+    NoBases { start: u64, end: u64 },
+}
+
+/// Lists the parts of `locations` that [`parse_selected_region`] would skip,
+/// cut or return empty. An empty result means the sequence is complete.
+pub fn region_issues(origin_len: usize, locations: &[Location]) -> Vec<RegionIssue> {
+    let len = origin_len as u64;
+    locations
+        .iter()
+        .filter_map(|l| {
+            if let Some(acc) = &l.remote {
+                Some(RegionIssue::Remote(acc.clone()))
+            } else if matches!(l.location_atom_kind, LocationAtomKind::Between | LocationAtomKind::Within) {
+                Some(RegionIssue::NoBases { start: l.start, end: l.end })
+            } else if l.start > len || l.end > len {
+                Some(RegionIssue::OutOfBounds { start: l.start, end: l.end })
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -413,5 +449,26 @@ mod tests {
     fn missing_features_section_is_an_error() {
         let text = record("ORIGIN\n        1 aaaa\n//\n");
         assert!(parse_genbank_record(&text, true).is_err());
+    }
+
+    #[test]
+    fn region_issues_reports_incomplete_parts() {
+        let mut remote = atom(1, 4, LocationAtomKind::Range, StrandType::Original);
+        remote.remote = Some("AB000001.1".into());
+        let parts = [
+            atom(5, 6, LocationAtomKind::Range, StrandType::Original),
+            remote,
+            atom(10, 99, LocationAtomKind::Range, StrandType::Original),
+            atom(3, 4, LocationAtomKind::Between, StrandType::Original),
+        ];
+        assert_eq!(
+            region_issues(ORIGIN.len(), &parts),
+            vec![
+                RegionIssue::Remote("AB000001.1".into()),
+                RegionIssue::OutOfBounds { start: 10, end: 99 },
+                RegionIssue::NoBases { start: 3, end: 4 },
+            ]
+        );
+        assert!(region_issues(ORIGIN.len(), &parts[..1]).is_empty());
     }
 }
