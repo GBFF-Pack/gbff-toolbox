@@ -50,18 +50,28 @@ with NCBI-style definition lines.
 
 gbff-toolbox requires Python 3.10 or newer.
 
-### Option 1: prebuilt wheel from GitHub Releases
-
-Download the wheel for your platform and Python version from the
-[Releases page](https://github.com/GBFF-Pack/gbff-toolbox/releases) (for
-example `gbff_toolbox-0.1.0-cp312-cp312-manylinux_2_17_x86_64.whl` for
-CPython 3.12 on 64-bit Linux) and install it with pip:
+### Option 1: from PyPI (recommended)
 
 ```bash
-pip install gbff_toolbox-0.1.0-cp312-cp312-manylinux_2_17_x86_64.whl
+pip install gbff-toolbox
 ```
 
-### Option 2: build from source
+Prebuilt wheels are available for CPython 3.10–3.14 on Linux (x86_64, x86 and
+aarch64, both glibc and musl), Windows (x64 and x86) and macOS (x86_64 and
+arm64). On other platforms pip builds the package from the source
+distribution, which requires a Rust toolchain.
+
+### Option 2: prebuilt wheel from GitHub Releases
+
+Download the wheel for your platform and Python version from the
+[Releases page](https://github.com/GBFF-Pack/gbff-toolbox/releases) and install
+it with pip, for example:
+
+```bash
+pip install gbff_toolbox-0.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+```
+
+### Option 3: build from source
 
 Building from source requires a Rust toolchain (install it with
 [rustup](https://rustup.rs)).
