@@ -1,7 +1,7 @@
 # gbff-toolbox
 
 [![Tests](https://github.com/GBFF-Pack/gbff-toolbox/actions/workflows/tests.yml/badge.svg)](https://github.com/GBFF-Pack/gbff-toolbox/actions/workflows/tests.yml)
-[![Coverage](https://github.com/GBFF-Pack/gbff-toolbox/raw/badges/coverage.svg)](https://github.com/GBFF-Pack/gbff-toolbox/actions/workflows/tests.yml)
+[![Coverage](https://raw.githubusercontent.com/GBFF-Pack/gbff-toolbox/badges/coverage.svg)](https://github.com/GBFF-Pack/gbff-toolbox/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 [![PyPI](https://img.shields.io/pypi/v/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
 [![Python versions](https://img.shields.io/pypi/pyversions/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
@@ -56,7 +56,7 @@ gbff-toolbox requires Python 3.10 or newer.
 pip install gbff-toolbox
 ```
 
-Prebuilt wheels are available for CPython 3.10–3.14 on Linux (x86_64, x86 and
+Prebuilt wheels are available for CPython 3.10–3.15 on Linux (x86_64, x86 and
 aarch64, both glibc and musl), Windows (x64 and x86) and macOS (x86_64 and
 arm64). On other platforms pip builds the package from the source
 distribution, which requires a Rust toolchain.
@@ -68,7 +68,7 @@ Download the wheel for your platform and Python version from the
 it with pip, for example:
 
 ```bash
-pip install gbff_toolbox-0.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+pip install gbff_toolbox-0.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ```
 
 ### Option 3: build from source
@@ -176,6 +176,7 @@ GBFFParser.save_header(record.header, "header.tsv", "tsv")    # header summary, 
 - Records without an `ORIGIN` section (for example CON-division records,
   which only have a `CONTIG` line, and TSA/TLS master records) have no
   sequence; their sequence is not assembled from the referenced records.
+  
 
 ## Error handling
 
@@ -219,7 +220,7 @@ The parser can be used from Rust directly:
 
 ```toml
 [dependencies]
-gbff-toolbox = { git = "https://github.com/GBFF-Pack/gbff-toolbox" }
+gbff-toolbox = { git = "https://github.com/GBFF-Pack/gbff-toolbox", default-features = false }
 ```
 
 ```rust
@@ -283,13 +284,13 @@ tests/
 
 ## License
 
-gbff-toolbox is released under the [MIT License](LICENSE.md).
+gbff-toolbox is released under the [MIT License](https://github.com/GBFF-Pack/gbff-toolbox/blob/main/LICENSE.md).
 
 ## Acknowledgements
 
-The GenBank test files in [`tests/dataset_biopython/`](tests/dataset_biopython/)
+The GenBank test files in [`tests/dataset_biopython/`](https://github.com/GBFF-Pack/gbff-toolbox/tree/main/tests/dataset_biopython)
 come from the test suite of [Biopython](https://biopython.org) and are
 redistributed under the Biopython License Agreement (dual licensed with the
 BSD 3-Clause License); see
-[`tests/dataset_biopython/LICENSE.rst`](tests/dataset_biopython/LICENSE.rst).
+[`tests/dataset_biopython/LICENSE.rst`](https://github.com/GBFF-Pack/gbff-toolbox/tree/main/tests/dataset_biopython/LICENSE.rst).
 They are used for testing only and are not included in the published wheels.
