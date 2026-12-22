@@ -15,8 +15,6 @@ env:
 
 jobs:
   python:
-    # Oldest and newest supported Python on Linux, newest on macOS. The Rust
-    # tests run in the coverage job below.
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
