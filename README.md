@@ -5,6 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 [![PyPI](https://img.shields.io/pypi/v/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
 [![Python versions](https://img.shields.io/pypi/pyversions/gbff-toolbox.svg)](https://pypi.org/project/gbff-toolbox/)
+[![DOI](https://zenodo.org/badge/github/1141424808.svg)](https://doi.org/10.5281/zenodo.25537967)
 
 A fast parser for GenBank Flat Files (`.gb`, `.gbk`, `.gbff`) with a Rust core
 and a Python API. It reads the header, the feature table and the sequence of
